@@ -11,8 +11,8 @@ from typing import Optional, List, Dict, Any
 from datetime import datetime
 import uuid
 
-from city_air_quality_with_users.microservices.database_service.src.models import Base, User, UserProfile, UserActivity
-from city_air_quality_with_users.microservices.database_service.src.config import get_settings
+from config import get_settings
+from models import User, UserProfile, UserActivity
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
