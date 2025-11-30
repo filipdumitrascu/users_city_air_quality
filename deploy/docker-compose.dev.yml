@@ -1,6 +1,7 @@
 version: '3.8'
 
 services:
+  # ==================== KEYCLOAK (SSO) ====================
   keycloak:
     image: quay.io/keycloak/keycloak:23.0
     container_name: cityairq-keycloak
@@ -11,18 +12,18 @@ services:
       # Admin credentials
       KEYCLOAK_ADMIN: admin
       KEYCLOAK_ADMIN_PASSWORD: admin
-      
+
       # Database (H2 for dev - embedded)
       KC_DB: dev-file
-      
+
       # Hostname configuration
       KC_HOSTNAME: localhost
       KC_HOSTNAME_STRICT: false
       KC_HTTP_ENABLED: true
-      
+
       # Logging
       KC_LOG_LEVEL: INFO
-      
+
       # Health checks
       KC_HEALTH_ENABLED: true
       KC_METRICS_ENABLED: true
@@ -44,10 +45,77 @@ services:
       start_period: 60s
     restart: unless-stopped
 
+  # ==================== POSTGRESQL (Database) ====================
+  postgres:
+    image: postgres:16-alpine
+    container_name: cityairq-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cityairq}
+      POSTGRES_USER: ${POSTGRES_USER:-cityairq_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cityairq_password_2025}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+    ports:
+      - "5432:5432"
+    volumes:
+      # Persist PostgreSQL data
+      - postgres-data:/var/lib/postgresql/data
+
+      # Initialize database schema on first startup
+      - ../config/postgres/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    networks:
+      - database-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cityairq_user -d cityairq"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  # ==================== DATABASE SERVICE ====================
+  database-service:
+    build:
+      context: ../microservices/database-service
+      dockerfile: Dockerfile
+    container_name: cityairq-database-service
+    environment:
+      # PostgreSQL connection
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-cityairq}
+      POSTGRES_USER: ${POSTGRES_USER:-cityairq_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cityairq_password_2025}
+
+      # Service configuration
+      DATABASE_SERVICE_PORT: 8002
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+    ports:
+      - "8002:8002"
+    networks:
+      - backend-network
+      - database-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped
+
 volumes:
   keycloak-data:
+    driver: local
+  postgres-data:
     driver: local
 
 networks:
   frontend-network:
+    driver: bridge
+  backend-network:
+    driver: bridge
+  database-network:
     driver: bridge
