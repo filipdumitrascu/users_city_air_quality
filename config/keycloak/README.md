@@ -1,6 +1,11 @@
 #  Keycloak Setup
-
 This guide will help you start Keycloak and verify authentication is working.
+Keycloak provides SSO authentication with role-based access control.
+
+What Keycloak Does:
+Authentication: OAuth 2.0 / OpenID Connect
+Roles: viewer, editor, admin
+JWT Tokens: Signed with RS256, contain user roles
 
 ---
 
@@ -15,7 +20,6 @@ docker --version
 docker compose --version
 ```
 ---
-
 
 ## 1. Start Keycloak
 ### Navigate to project directory
@@ -114,10 +118,6 @@ You should see JSON with an `access_token`:
   "token_type": "Bearer"
 }
 ```
-
-**If you see this**: Authentication is working!
----
-
 
 ## 6. Decode JWT Token
 ### Copy the access_token value
@@ -236,3 +236,12 @@ docker compose -f deploy/docker-compose.dev.yml down
 # Reset everything (removes all data)
 docker compose -f deploy/docker-compose.dev.yml down -v
 ```
+
+## Useful Endpoints
+
+| Endpoint | Purpose |
+|----------|---------|
+| `/realms/cityairq` | Realm metadata |
+| `/realms/cityairq/protocol/openid-connect/token` | Get tokens |
+| `/realms/cityairq/protocol/openid-connect/certs` | Public keys |
+| `/realms/cityairq/account` | User account page |
