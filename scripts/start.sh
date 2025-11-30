@@ -1,0 +1,69 @@
+#!/bin/bash
+# ==================================================
+# CityAirQ - Start All Services
+# ==================================================
+
+set -e  # Exit on error
+
+echo "Starting CityAirQ services..."
+echo ""
+
+# Navigate to project root
+cd "$(dirname "$0")/.."
+
+# Check if .env exists
+if [ ! -f .env ]; then
+    echo ".env file not found!"
+    echo "Creating from .env.example..."
+    cp .env.example .env
+    echo ".env created. Please review and update if needed."
+    echo ""
+fi
+
+# Start services
+echo " Starting Docker containers..."
+docker compose -f deploy/docker-compose.dev.yml up -d
+
+echo ""
+echo "Waiting for services to be ready..."
+echo ""
+
+# Wait for Keycloak
+echo "Waiting for Keycloak..."
+until curl -sf http://localhost:8080/health/ready > /dev/null 2>&1; do
+    printf '.'
+    sleep 2
+done
+echo "Keycloak ready!"
+
+
+# Wait for PostgreSQL
+echo "Waiting for PostgreSQL..."
+until docker exec cityairq-postgres pg_isready -U cityairq_user > /dev/null 2>&1; do
+    printf '.'
+    sleep 2
+done
+echo "PostgreSQL ready!"
+
+
+# Wait for Database Service
+echo "Waiting for Database Service..."
+until curl -sf http://localhost:8002/health > /dev/null 2>&1; do
+    printf '.'
+    sleep 2
+done
+echo "Database Service ready!"
+
+echo ""
+echo "All services are running!"
+echo ""
+echo "   Access points:"
+echo "   Keycloak Admin:      http://localhost:8080 (admin/admin)"
+echo "   Database Service:    http://localhost:8002"
+echo "   API Documentation:   http://localhost:8002/docs"
+echo "   PostgreSQL:          localhost:5432 (cityairq_user/cityairq_password_2025)"
+echo ""
+echo "  View logs: docker compose -f deploy/docker-compose.dev.yml logs -f"
+echo "  Stop all:  ./scripts/stop.sh"
+echo ""
+
