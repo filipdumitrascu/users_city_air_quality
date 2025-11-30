@@ -1,0 +1,53 @@
+version: '3.8'
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:23.0
+    container_name: cityairq-keycloak
+    command:
+      - start-dev
+      - --import-realm
+    environment:
+      # Admin credentials
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+      
+      # Database (H2 for dev - embedded)
+      KC_DB: dev-file
+      
+      # Hostname configuration
+      KC_HOSTNAME: localhost
+      KC_HOSTNAME_STRICT: false
+      KC_HTTP_ENABLED: true
+      
+      # Logging
+      KC_LOG_LEVEL: INFO
+      
+      # Health checks
+      KC_HEALTH_ENABLED: true
+      KC_METRICS_ENABLED: true
+    ports:
+      - "8080:8080"
+    volumes:
+      # Import realm configuration automatically on startup
+      - ../config/keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+
+      # Persist Keycloak data (users, sessions, etc.)
+      - keycloak-data:/opt/keycloak/data
+    networks:
+      - frontend-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health/ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+
+volumes:
+  keycloak-data:
+    driver: local
+
+networks:
+  frontend-network:
+    driver: bridge
