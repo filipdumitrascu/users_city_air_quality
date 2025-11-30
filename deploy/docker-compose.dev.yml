@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # ==================== KEYCLOAK (SSO) ====================
   keycloak:
@@ -75,7 +73,7 @@ services:
   # ==================== DATABASE SERVICE ====================
   database-service:
     build:
-      context: ../microservices/database-service
+      context: ../microservices/database_service
       dockerfile: Dockerfile
     container_name: cityairq-database-service
     environment:

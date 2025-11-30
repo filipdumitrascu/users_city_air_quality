@@ -9,9 +9,9 @@ from typing import Optional, List
 import logging
 import sys
 
-from config import get_settings
-from postgres_client import get_postgres_client
-from models import User, UserProfile, UserActivity
+from city_air_quality_with_users.microservices.database_service.src.config import get_settings
+from city_air_quality_with_users.microservices.database_service.src.postgres_client import get_postgres_client
+from city_air_quality_with_users.microservices.database_service.src.models import User, UserProfile, UserActivity
 
 # Configure logging
 logging.basicConfig(
