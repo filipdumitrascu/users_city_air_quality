@@ -118,7 +118,7 @@ sleep 2
 # ==================================================
 # TEST 1: KEYCLOAK (SSO)
 # ==================================================
-print_header "TEST 1/6: KEYCLOAK (SSO Authentication)"
+print_header "TEST 1/9: KEYCLOAK (SSO Authentication)"
 
 echo "Test 1.1: Keycloak admin console accessible"
 RESPONSE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/)
@@ -167,7 +167,7 @@ fi
 # ==================================================
 # TEST 2: POSTGRESQL (Database)
 # ==================================================
-print_header "TEST 2/6: POSTGRESQL (User Database)"
+print_header "TEST 2/9: POSTGRESQL (User Database)"
 
 echo "Test 2.1: PostgreSQL container is healthy"
 POSTGRES_HEALTH=$(docker exec cityairq-postgres pg_isready -U cityairq_user 2>&1)
@@ -212,7 +212,7 @@ fi
 # ==================================================
 # TEST 3: DATABASE SERVICE (REST API)
 # ==================================================
-print_header "TEST 3/6: DATABASE SERVICE (REST API)"
+print_header "TEST 3/9: DATABASE SERVICE (REST API)"
 
 echo "Test 3.1: Database Service health check"
 DB_SERVICE_HEALTH=$(curl -s http://localhost:8002/health)
@@ -250,7 +250,7 @@ fi
 # ==================================================
 # TEST 4: KAFKA (Message Queue)
 # ==================================================
-print_header "TEST 4/6: KAFKA (Message Queue)"
+print_header "TEST 4/9: KAFKA (Message Queue)"
 
 echo "Test 4.1: Kafka broker is accessible"
 KAFKA_HEALTH=$(docker exec cityairq-kafka kafka-broker-api-versions --bootstrap-server localhost:9092 2>&1)
@@ -285,11 +285,48 @@ else
 fi
 
 # ==================================================
-# TEST 5: GATEWAY (Client Message Handler)
+# TEST 5: REDIS (Cache)
 # ==================================================
-print_header "TEST 5/6: GATEWAY SERVICE (API Gateway + Kafka Producer)"
+print_header "TEST 5/9: REDIS (Caching Layer)"
 
-echo "Test 5.1: Gateway health check"
+echo "Test 5.1: Redis container is running"
+if docker ps --format '{{.Names}}' | grep -q "cityairq-redis"; then
+    test_result 0 "Redis container is running"
+else
+    test_result 1 "Redis check" "Container not running"
+fi
+
+echo "Test 5.2: Redis responds to PING"
+REDIS_PING=$(docker exec cityairq-redis redis-cli -a ${REDIS_PASSWORD:-redis_password_2025} ping 2>&1)
+if echo "$REDIS_PING" | grep -q "PONG"; then
+    test_result 0 "Redis responds to PING"
+else
+    test_result 1 "Redis PING check" "$REDIS_PING"
+fi
+
+echo "Test 5.3: Set and get a test key"
+docker exec cityairq-redis redis-cli -a ${REDIS_PASSWORD:-redis_password_2025} SET test_m2 "milestone2" > /dev/null 2>&1
+TEST_VALUE=$(docker exec cityairq-redis redis-cli -a ${REDIS_PASSWORD:-redis_password_2025} GET test_m2 2>&1)
+if [ "$TEST_VALUE" = "milestone2" ]; then
+    test_result 0 "Redis SET/GET operations working"
+else
+    test_result 1 "Redis operations" "Expected 'milestone2', got '$TEST_VALUE'"
+fi
+
+echo "Test 5.4: Check memory configuration"
+MEMORY_INFO=$(docker exec cityairq-redis redis-cli -a ${REDIS_PASSWORD:-redis_password_2025} INFO memory 2>&1)
+if echo "$MEMORY_INFO" | grep -q "maxmemory"; then
+    test_result 0 "Redis memory limits configured"
+else
+    test_result 1 "Memory configuration" "maxmemory not set"
+fi
+
+# ==================================================
+# TEST 6: GATEWAY (Client Message Handler)
+# ==================================================
+print_header "TEST 6/9: GATEWAY SERVICE (API Gateway + Kafka Producer)"
+
+echo "Test 6.1: Gateway health check"
 GATEWAY_HEALTH=$(curl -s http://localhost:8001/health)
 if echo "$GATEWAY_HEALTH" | grep -q '"status":"healthy"'; then
     test_result 0 "Gateway service is healthy"
@@ -297,7 +334,7 @@ else
     test_result 1 "Gateway health check" "Service not healthy"
 fi
 
-echo "Test 5.2: Gateway API documentation accessible"
+echo "Test 6.2: Gateway API documentation accessible"
 GATEWAY_DOCS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/docs)
 if [ "$GATEWAY_DOCS" -eq 200 ]; then
     test_result 0 "Gateway API documentation is accessible"
@@ -305,7 +342,7 @@ else
     test_result 1 "Gateway docs check" "HTTP $GATEWAY_DOCS"
 fi
 
-echo "Test 5.3: Simulate USER_REGISTERED event (Kafka publish)"
+echo "Test 6.3: Simulate USER_REGISTERED event (Kafka publish)"
 REGISTER_RESPONSE=$(curl -s -X POST http://localhost:8001/events/simulate/user-registered \
   -H "Content-Type: application/json" \
   -d '{
@@ -327,7 +364,7 @@ fi
 
 wait_for_processing
 
-echo "Test 5.4: Verify user created in database (end-to-end test)"
+echo "Test 6.4: Verify user created in database (end-to-end test)"
 USER_CHECK=$(curl -s http://localhost:8002/users/keycloak/test-m2-001)
 if echo "$USER_CHECK" | grep -q "test-m2-001@cityairq.com"; then
     test_result 0 "User successfully created in database (END-TO-END FLOW WORKING)"
@@ -335,7 +372,7 @@ else
     test_result 1 "End-to-end user creation" "User not found in database"
 fi
 
-echo "Test 5.5: Simulate USER_LOGIN event"
+echo "Test 6.5: Simulate USER_LOGIN event"
 LOGIN_RESPONSE=$(curl -s -X POST http://localhost:8001/events/simulate/user-login \
   -H "Content-Type: application/json" \
   -d '{"keycloak_id": "test-m2-001"}')
@@ -348,7 +385,7 @@ fi
 
 wait_for_processing
 
-echo "Test 5.6: Verify last_login timestamp updated"
+echo "Test 6.6: Verify last_login timestamp updated"
 USER_AFTER_LOGIN=$(curl -s http://localhost:8002/users/keycloak/test-m2-001)
 if echo "$USER_AFTER_LOGIN" | grep -q '"last_login"'; then
     LAST_LOGIN=$(echo "$USER_AFTER_LOGIN" | grep -o '"last_login":"[^"]*' | cut -d'"' -f4)
@@ -361,7 +398,7 @@ else
     test_result 1 "Last login verification" "Field not found"
 fi
 
-echo "Test 5.7: Simulate ROLE_UPDATED event"
+echo "Test 6.7: Simulate ROLE_UPDATED event"
 ROLE_RESPONSE=$(curl -s -X POST http://localhost:8001/events/simulate/role-updated \
   -H "Content-Type: application/json" \
   -d '{
@@ -377,7 +414,7 @@ fi
 
 wait_for_processing
 
-echo "Test 5.8: Verify role changed in database"
+echo "Test 6.8: Verify role changed in database"
 USER_AFTER_ROLE=$(curl -s http://localhost:8002/users/keycloak/test-m2-001)
 if echo "$USER_AFTER_ROLE" | grep -q '"role":"editor"'; then
     test_result 0 "User role successfully updated to 'editor'"
@@ -386,18 +423,18 @@ else
 fi
 
 # ==================================================
-# TEST 6: USER PROFILE SERVICE (Kafka Consumer)
+# TEST 7: USER PROFILE SERVICE (Kafka Consumer)
 # ==================================================
-print_header "TEST 6/6: USER PROFILE SERVICE (Kafka Consumer)"
+print_header "TEST 7/9: USER PROFILE SERVICE (Kafka Consumer)"
 
-echo "Test 6.1: User Profile Service container is running"
+echo "Test 7.1: User Profile Service container is running"
 if docker ps --format '{{.Names}}' | grep -q "cityairq-user-profile-service"; then
     test_result 0 "User Profile Service container is running"
 else
     test_result 1 "Container check" "Container not running"
 fi
 
-echo "Test 6.2: Check User Profile Service logs for message consumption"
+echo "Test 7.2: Check User Profile Service logs for message consumption"
 LOGS=$(docker logs cityairq-user-profile-service 2>&1 | tail -50)
 if echo "$LOGS" | grep -q "Listening for messages on topic"; then
     test_result 0 "Consumer is listening to Kafka topic"
@@ -405,21 +442,21 @@ else
     test_result 1 "Consumer logs check" "No indication of Kafka subscription"
 fi
 
-echo "Test 6.3: Verify consumer processed USER_REGISTERED event"
+echo "Test 7.3: Verify consumer processed USER_REGISTERED event"
 if echo "$LOGS" | grep -q "USER_REGISTERED"; then
     test_result 0 "Consumer processed USER_REGISTERED event"
 else
     test_result 1 "Event processing check" "No USER_REGISTERED in logs"
 fi
 
-echo "Test 6.4: Verify consumer successfully created user"
+echo "Test 7.4: Verify consumer successfully created user"
 if echo "$LOGS" | grep -q "User created: test-m2-001" || echo "$LOGS" | grep -q "Event processed successfully"; then
     test_result 0 "Consumer successfully created user in database"
 else
     test_result 1 "User creation check" "No success message in logs"
 fi
 
-echo "Test 6.5: Test consumer error handling (invalid role)"
+echo "Test 7.5: Test consumer error handling (invalid role)"
 INVALID_ROLE_RESPONSE=$(curl -s -X POST http://localhost:8001/events/simulate/role-updated \
   -H "Content-Type: application/json" \
   -d '{
