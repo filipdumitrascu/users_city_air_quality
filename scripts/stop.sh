@@ -17,6 +17,6 @@ docker compose -f deploy/docker-compose.dev.yml down
 echo ""
 echo " All services stopped!"
 echo ""
-echo " To start again: ./scripts/start.sh"
-echo " To reset data:  ./scripts/reset.sh"
+echo " To run again: ./scripts/run.sh"
+echo " To clean data:  ./scripts/clean.sh"
 echo ""

@@ -26,5 +26,5 @@ docker compose -f deploy/docker-compose.dev.yml down -v
 echo ""
 echo " All data removed!"
 echo ""
-echo " To start fresh: ./scripts/start.sh"
+echo " To run fresh: ./scripts/run.sh"
 echo ""
