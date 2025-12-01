@@ -23,6 +23,9 @@ cd "$(dirname "$0")/.."
 echo "Stopping containers and removing volumes..."
 docker compose -f deploy/docker-compose.dev.yml down -v
 
+echo "Removing Kafka topics (if any exist)..."
+docker volume prune -f
+
 echo ""
 echo " All data removed!"
 echo ""
