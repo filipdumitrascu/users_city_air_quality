@@ -1,171 +1,138 @@
 # Database Service
 
-Centralized database access service for CityAirQ user management. Provides HTTP REST API endpoints for all database operations.
+Centralized database access layer providing REST API for PostgreSQL operations.
 
-## Overview
+## Purpose
 
-The Database Service acts as an abstraction layer between microservices and PostgreSQL, implementing:
-- Connection pooling (10 permanent connections, 20 overflow)
-- SQLAlchemy ORM for type-safe database access
-- Automatic transaction management
-- User activity logging
-- Health checks
+Database Service acts as:
+- Single point of access to PostgreSQL
+- Data validation layer using Pydantic
+- Transaction management
+- Query optimization with connection pooling
 
 ## Architecture
 
 ```
-Microservices → Database Service (HTTP) → PostgreSQL
-                      ↓
-                Connection Pool (30 max)
+User Profile Service → Database Service → PostgreSQL
+Gateway (future) ────→
+React Client (future) →
 ```
 
-## Features
+All database operations go through this service to maintain data consistency and security.
 
-### User Management
-- Create/Read/Update users
-- Role management (viewer, editor, admin)
-- User activation/deactivation (soft delete)
-- Last login tracking
-
-### User Profiles
-- Customizable alert thresholds
-- Language and timezone preferences
-- Notification settings
-
-### Activity Logging
-- Automatic activity tracking
-- Login/logout events
-- Role changes
-- Profile updates
-
-## API Endpoints
+## Endpoints
 
 ### Health Check
-```http
+
+```bash
 GET /health
 ```
 
+Returns database connectivity status.
+
 ### Users
-```http
-POST   /users/create                      # Create new user
-GET    /users/keycloak/{keycloak_id}      # Get user by Keycloak ID
-GET    /users/email/{email}               # Get user by email
-GET    /users/{user_id}                   # Get user by UUID
-PUT    /users/keycloak/{keycloak_id}/role # Update user role
-PUT    /users/keycloak/{keycloak_id}/last-login  # Update last login
-DELETE /users/keycloak/{keycloak_id}      # Deactivate user
-GET    /users?active_only=true            # Get all users
-GET    /users/role/{role}?active_only=true  # Get users by role
-```
 
-### User Profiles
-```http
-GET    /users/{user_id}/profile           # Get user profile
-PUT    /users/{user_id}/profile           # Update user profile
-```
-
-### Activity Logging
-```http
-POST   /activity/log                      # Log user activity
-GET    /activity/{user_id}?activity_type=login&limit=100  # Get activity history
+```bash
+GET /users                      # List all users
+GET /users/{id}                # Get user by ID
+GET /users/keycloak/{id}       # Get user by Keycloak ID
+GET /users/email/{email}       # Get user by email
+POST /users                    # Create new user
+PUT /users/{id}                # Update user
+PUT /users/{id}/role           # Update user role
+PUT /users/{id}/last-login     # Update last login timestamp
+DELETE /users/{id}             # Soft delete user (set active=false)
 ```
 
 ### Statistics
-```http
-GET    /statistics                        # Get user statistics
+
+```bash
+GET /statistics                # User statistics (total, active, by role)
 ```
 
-## Request Examples
+### User Activity
 
-### Create User
 ```bash
-curl -X POST http://database-service:8002/users/create \
+POST /users/{id}/activities    # Log user activity
+GET /users/{id}/activities     # Get user activity history
+```
+
+### API Documentation
+
+```bash
+GET /docs      # Swagger UI
+GET /redoc     # ReDoc alternative
+```
+
+## Commands
+
+### Run Locally
+
+```bash
+cd microservices/database_service
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Start service
+python -m uvicorn src.database_service:app --host 0.0.0.0 --port 8002
+```
+
+### Run with Docker
+
+```bash
+# Build image
+docker build -t cityairq-database-service:latest .
+
+# Run container
+docker run -p 8002:8002 \
+  -e POSTGRES_HOST=postgres \
+  -e POSTGRES_DB=cityairq \
+  cityairq-database-service:latest
+```
+
+### Test Endpoints
+
+```bash
+# Health check
+curl http://localhost:8002/health
+
+# Get all users
+curl http://localhost:8002/users
+
+# Get user by Keycloak ID
+curl http://localhost:8002/users/keycloak/admin-001
+
+# Create user
+curl -X POST http://localhost:8002/users \
   -H "Content-Type: application/json" \
   -d '{
-    "keycloak_id": "uuid-from-keycloak",
-    "email": "newuser@cityairq.com",
-    "username": "newuser",
-    "first_name": "New",
+    "keycloak_id": "test-123",
+    "email": "test@example.com",
+    "username": "testuser",
+    "first_name": "Test",
     "last_name": "User",
-    "role": "viewer",
-    "email_verified": true
+    "role": "viewer"
   }'
-```
 
-### Get User by Keycloak ID
-```bash
-curl http://database-service:8002/users/keycloak/uuid-from-keycloak
-```
-
-### Update User Role
-```bash
-curl -X PUT http://database-service:8002/users/keycloak/uuid-from-keycloak/role \
+# Update role
+curl -X PUT http://localhost:8002/users/USER_ID/role \
   -H "Content-Type: application/json" \
-  -d '{"new_role": "editor"}'
+  -d '{"role": "editor"}'
+
+# Get statistics
+curl http://localhost:8002/statistics
 ```
-
-### Update User Profile
-```bash
-curl -X PUT http://database-service:8002/users/{user_id}/profile \
-  -H "Content-Type: application/json" \
-  -d '{
-    "alerts_enabled": true,
-    "alert_threshold_pm10": 60,
-    "preferred_language": "ro",
-    "notification_email": true
-  }'
-```
-
-### Log Activity
-```bash
-curl -X POST http://database-service:8002/activity/log \
-  -H "Content-Type: application/json" \
-  -d '{
-    "user_id": "user-uuid",
-    "activity_type": "login",
-    "description": "User logged in via mobile app",
-    "ip_address": "192.168.1.100"
-  }'
-```
-
-## Database Models
-
-### User
-- `id` (UUID, PK)
-- `keycloak_id` (VARCHAR, unique, indexed)
-- `email` (VARCHAR, unique, indexed)
-- `username` (VARCHAR)
-- `first_name`, `last_name` (VARCHAR)
-- `role` (VARCHAR: viewer/editor/admin, indexed)
-- `active` (BOOLEAN, indexed)
-- `email_verified` (BOOLEAN)
-- `created_at`, `updated_at` (TIMESTAMP)
-- `last_login` (TIMESTAMP)
-
-### UserProfile
-- `id` (UUID, PK)
-- `user_id` (UUID, FK → users.id)
-- `alerts_enabled` (BOOLEAN)
-- `alert_threshold_pm10/pm25/no2` (INTEGER)
-- `preferred_language` (VARCHAR)
-- `timezone` (VARCHAR)
-- `notification_email/push` (BOOLEAN)
-- `created_at`, `updated_at` (TIMESTAMP)
-
-### UserActivity
-- `id` (UUID, PK)
-- `user_id` (UUID, FK → users.id, indexed)
-- `activity_type` (VARCHAR, indexed)
-- `activity_description` (TEXT)
-- `ip_address` (INET)
-- `user_agent` (TEXT)
-- `created_at` (TIMESTAMP, indexed)
 
 ## Configuration
 
-Environment variables (see `.env`):
+### Environment Variables
 
 ```bash
+SERVICE_PORT=8002
+LOG_LEVEL=INFO
+ENVIRONMENT=development
+
 # PostgreSQL
 POSTGRES_HOST=postgres
 POSTGRES_PORT=5432
@@ -173,201 +140,281 @@ POSTGRES_DB=cityairq
 POSTGRES_USER=cityairq_user
 POSTGRES_PASSWORD=cityairq_password_2025
 
-# Service
-DATABASE_SERVICE_PORT=8002
-LOG_LEVEL=INFO
-ENVIRONMENT=development
+# Database Pool
+DB_POOL_SIZE=20
+DB_MAX_OVERFLOW=10
+DB_POOL_RECYCLE=3600
 ```
 
-## Running Locally
+### Connection Pooling
 
-### With Docker Compose
-```bash
-docker compose -f deploy/docker-compose.dev.yml up database-service
-```
+SQLAlchemy connection pool:
+- Pool Size: 20 connections
+- Max Overflow: 10 additional connections
+- Recycle: 3600 seconds (1 hour)
+- Pre-ping: True (validates connections)
 
-### Without Docker
-```bash
-# Install dependencies
-cd microservices/database-service
-pip install -r requirements.txt
+## Data Models
 
-# Set environment variables
-export POSTGRES_HOST=localhost
-export POSTGRES_PORT=5432
-export POSTGRES_DB=cityairq
-export POSTGRES_USER=cityairq_user
-export POSTGRES_PASSWORD=cityairq_password_2025
+### User
 
-# Run service
-python src/database_service.py
-```
-
-Access API docs at: http://localhost:8002/docs
-
-## Testing
-
-### Health Check
-```bash
-curl http://localhost:8002/health
-```
-
-**Expected response:**
-```json
+```python
 {
-  "status": "healthy",
-  "service": "database-service",
-  "database": {
-    "status": "healthy",
-    "database": "cityairq",
-    "connection": "ok",
-    "users_count": 3
-  }
+  "id": "uuid",
+  "keycloak_id": "string (unique)",
+  "email": "email (unique)",
+  "username": "string (unique)",
+  "first_name": "string",
+  "last_name": "string",
+  "role": "viewer|editor|admin",
+  "active": true,
+  "email_verified": false,
+  "created_at": "datetime",
+  "updated_at": "datetime",
+  "last_login": "datetime|null"
 }
 ```
 
-### Create Test User
-```bash
-curl -X POST http://localhost:8002/users/create \
-  -H "Content-Type: application/json" \
-  -d '{
-    "keycloak_id": "test-keycloak-id-12345",
-    "email": "testuser@example.com",
-    "role": "editor"
-  }'
-```
+### UserProfile
 
-### Get Statistics
-```bash
-curl http://localhost:8002/statistics
-```
+Automatically created via database trigger when user is created.
 
-## Integration with Other Services
+### UserActivity
 
-### User-Profile-Service
-Calls Database Service to:
-- Create user when Keycloak emits `USER_REGISTERED`
-- Update role when Keycloak emits `ROLE_UPDATED`
-- Get user permissions for caching
-
-### Client-Message-Handler (Gateway)
-Calls Database Service to:
-- Validate JWT by getting user via `keycloak_id`
-- Check user permissions
-- Update last login timestamp
-
-## Database Schema
-
-Schema is automatically created by `config/postgres/init-db.sql` when PostgreSQL container starts.
-
-To manually inspect schema:
-```bash
-# Connect to PostgreSQL
-docker exec -it cityairq-postgres psql -U cityairq_user -d cityairq
-
-# List tables
-\dt
-
-# Describe users table
-\d users
-
-# View data
-SELECT * FROM users;
-```
-
-## Connection Pooling
-
-SQLAlchemy connection pool configuration:
-- **pool_size**: 10 (permanent connections)
-- **max_overflow**: 20 (additional connections on demand)
-- **pool_pre_ping**: True (verify connections before use)
-- **pool_recycle**: 3600 seconds (recycle after 1 hour)
-
-## Error Handling
-
-All endpoints return consistent error responses:
-
-```json
+```python
 {
-  "detail": "Error message here"
+  "id": "uuid",
+  "user_id": "uuid",
+  "activity_type": "string",
+  "activity_description": "string",
+  "ip_address": "string|null",
+  "user_agent": "string|null",
+  "created_at": "datetime"
 }
 ```
 
-HTTP status codes:
-- `200`: Success
-- `201`: Created
-- `400`: Bad Request (invalid input)
-- `404`: Not Found
-- `500`: Internal Server Error
-- `503`: Service Unavailable (database down)
+## Database Operations
 
-## Logging
+### Create User
 
-Logs are written to stdout in format:
+Endpoint: POST /users
+
+Validates:
+- Email format
+- Username length
+- Role enum (viewer, editor, admin)
+- Keycloak ID uniqueness
+
+Creates:
+- User record
+- User profile (via trigger)
+
+### Update User
+
+Endpoint: PUT /users/{id}
+
+Allows updates to:
+- first_name, last_name
+- email (with uniqueness check)
+- email_verified status
+
+Does NOT allow:
+- Changing keycloak_id
+- Direct role changes (use role endpoint)
+
+### Update Role
+
+Endpoint: PUT /users/{id}/role
+
+Validates:
+- Role is one of: viewer, editor, admin
+- User exists
+
+Logs:
+- Activity record with role change
+
+### Soft Delete
+
+Endpoint: DELETE /users/{id}
+
+Does NOT remove from database. Instead:
+- Sets active = false
+- Preserves all data for audit
+- User cannot login
+
+## Integration
+
+### User Profile Service
+
+Primary consumer of this API:
+- Creates users from USER_REGISTERED events
+- Updates login timestamps
+- Changes roles
+- Logs all activities
+
+### Future Consumers
+
+- Gateway Service (JWT validation, user lookup)
+- React Client (user management UI)
+
+## Development
+
+### Project Structure
+
 ```
-2025-11-29 18:00:00 - database-service - INFO - Created user: test@example.com (role: viewer)
+src/
+├── database_service.py    # FastAPI app
+├── models.py              # SQLAlchemy models
+├── schemas.py             # Pydantic schemas
+├── database.py            # Database connection
+└── config.py              # Settings
 ```
 
-View logs:
+### Adding New Endpoint
+
+```python
+# In database_service.py
+@app.get("/users/{user_id}/custom")
+def get_custom_data(user_id: str, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"data": user.custom_field}
+```
+
+## Performance
+
+### Query Optimization
+
+Indexed fields:
+- users.keycloak_id
+- users.email
+- users.active
+- user_activity.user_id
+
+### Connection Pooling
+
+Reduces overhead by reusing database connections.
+
+### Prepared Statements
+
+SQLAlchemy uses prepared statements for all queries.
+
+## Monitoring
+
+### View Logs
+
 ```bash
-docker compose -f deploy/docker-compose.dev.yml logs -f database-service
+# Docker Compose
+docker compose -f deploy/docker-compose.dev.yml logs database-service -f
+
+# Docker Swarm
+docker service logs cityairq_database-service -f
 ```
 
+### Database Statistics
+
+Check connection pool:
+
+```python
+# Add to /health endpoint
+engine.pool.size()        # Current connections
+engine.pool.overflow()    # Overflow connections
+```
+
+### Query Performance
+
+Enable query logging in development:
+
+```python
+# In database.py
+engine = create_engine(DATABASE_URL, echo=True)  # Logs all queries
+```
 
 ## Troubleshooting
 
-### Cannot connect to PostgreSQL
+### Service won't start
 
-**Check if PostgreSQL is running:**
 ```bash
-docker ps | grep postgres
+# Check PostgreSQL is running
+docker exec cityairq-postgres pg_isready -U cityairq_user
+
+# View logs
+docker logs cityairq-database-service
+
+# Test connection manually
+docker exec cityairq-postgres psql -U cityairq_user -d cityairq -c "SELECT 1;"
 ```
 
-**Check PostgreSQL logs:**
+### Connection pool exhausted
+
 ```bash
-docker compose -f deploy/docker-compose.dev.yml logs postgres
+# Check active connections in PostgreSQL
+docker exec cityairq-postgres psql -U cityairq_user -d cityairq -c "
+SELECT count(*) FROM pg_stat_activity WHERE datname = 'cityairq';
+"
+
+# Increase pool size in .env
+DB_POOL_SIZE=50
+DB_MAX_OVERFLOW=20
 ```
 
-**Verify connection from Database Service:**
+### Slow queries
+
 ```bash
-docker exec -it cityairq-database-service psql -h postgres -U cityairq_user -d cityairq
+# Enable query logging
+# Check logs for slow queries
+# Add indexes if needed
+
+docker exec cityairq-postgres psql -U cityairq_user -d cityairq -c "
+CREATE INDEX idx_custom_field ON users(custom_field);
+"
 ```
 
-### User not found after creation
+### Port 8002 in use
 
-**Check if user exists in database:**
 ```bash
-docker exec -it cityairq-postgres psql -U cityairq_user -d cityairq -c "SELECT * FROM users WHERE email = 'user@example.com';"
+# Find process
+sudo lsof -i :8002
+
+# Kill process
+kill -9 PID
 ```
-
-### Health check fails
-
-**Test manually:**
-```bash
-curl http://localhost:8002/health
-```
-
-**Check if service is running:**
-```bash
-docker ps | grep database-service
-```
-
-## API Documentation
-
-Interactive API documentation available at:
-- **Swagger UI**: http://localhost:8002/docs
-- **ReDoc**: http://localhost:8002/redoc
-
-## Performance Notes
-
-- All queries use connection pooling (no overhead for new connections)
-- Indexes on `keycloak_id`, `email`, `role`, `active` for fast lookups
-- `updated_at` automatically updated via database trigger
-- User profiles created automatically via database trigger on user insert
 
 ## Security
 
-- No direct database access from other services (all via HTTP API)
-- Connection credentials from environment variables
-- SQL injection protection via SQLAlchemy ORM
-- Input validation via Pydantic models
+### SQL Injection Prevention
+
+SQLAlchemy ORM prevents SQL injection by:
+- Using parameterized queries
+- Escaping user input
+- Type validation via Pydantic
+
+### Access Control
+
+Current: No authentication (internal service)
+
+Future: Add API key authentication for service-to-service calls.
+
+### Data Validation
+
+All inputs validated with Pydantic:
+- Email format
+- String lengths
+- Enum values
+- Required fields
+
+## Dependencies
+
+- fastapi==0.109.0
+- uvicorn[standard]==0.27.0
+- sqlalchemy==2.0.25
+- psycopg2-binary==2.9.9
+- pydantic==2.5.3
+
+## References
+
+- FastAPI Documentation: https://fastapi.tiangolo.com
+- SQLAlchemy Documentation: https://docs.sqlalchemy.org
+- Pydantic Documentation: https://docs.pydantic.dev
+- PostgreSQL Documentation: https://www.postgresql.org/docs/

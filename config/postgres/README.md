@@ -1,338 +1,232 @@
-# PostgreSQL Configuration for CityAirQ
+# PostgreSQL Configuration
 
-This directory contains the PostgreSQL initialization scripts and configuration for the CityAirQ user management database.
+PostgreSQL database for CityAirQ user management and profiles.
 
-## Overview
+## Purpose
 
-PostgreSQL is used to store:
-- User accounts (synchronized with Keycloak)
-- User profiles and preferences
-- User activity logs
-- System metadata
+Stores user authentication data, profiles, and activity logs synchronized from Keycloak via Kafka events.
 
 ## Database Schema
 
-The database is automatically initialized with the following tables:
-
 ### Tables
 
-1. **users** - User accounts
-   - Primary user information from Keycloak
-   - Roles: viewer, editor, admin
-   - Active/inactive status (soft delete)
+**users** - Main user table
+- id (UUID, primary key)
+- keycloak_id (VARCHAR, unique) - Links to Keycloak
+- email (VARCHAR, unique)
+- username (VARCHAR, unique)
+- first_name, last_name (VARCHAR)
+- role (VARCHAR) - viewer, editor, admin
+- active (BOOLEAN)
+- email_verified (BOOLEAN)
+- created_at, updated_at (TIMESTAMP)
+- last_login (TIMESTAMP)
 
-2. **user_profiles** - User preferences
-   - Alert thresholds per pollutant
-   - Language and timezone preferences
-   - Notification settings
+**user_profiles** - Extended user information
+- id (UUID, primary key)
+- user_id (UUID, foreign key to users)
+- bio (TEXT)
+- avatar_url (VARCHAR)
+- location (VARCHAR)
+- preferences (JSONB)
+- created_at, updated_at (TIMESTAMP)
 
-3. **user_activity** - Activity logs
-   - Login/logout tracking
-   - Role changes
-   - Profile updates
-   - Data submissions/queries
+**user_activity** - Activity logging
+- id (UUID, primary key)
+- user_id (UUID, foreign key to users)
+- activity_type (VARCHAR)
+- activity_description (TEXT)
+- ip_address (VARCHAR)
+- user_agent (TEXT)
+- created_at (TIMESTAMP)
 
 ### Views
 
-- **user_details** - Combined user + profile information
-- **active_users_by_role** - Statistics per role
-
-### Functions
-
-- **upsert_user_from_keycloak()** - Create or update user from Keycloak data
-- **log_user_activity()** - Log user activity with metadata
+**user_details** - Joined view of users + profiles
+**active_users_by_role** - Statistics view
 
 ### Triggers
 
-- **update_updated_at** - Auto-update timestamps
-- **create_user_profile_on_user_insert** - Auto-create profile when user is created
+**update_updated_at_column** - Auto-updates updated_at on row changes
+**create_user_profile** - Auto-creates profile when user is created
 
-## Initialization
+## Access
 
-The schema is automatically created when the PostgreSQL container starts:
+```bash
+# Connect to database
+docker exec -it cityairq-postgres psql -U cityairq_user -d cityairq
 
-1. Container reads `init-db.sql` from `/docker-entrypoint-initdb.d/`
-2. Creates database `cityairq`
-3. Creates tables, indexes, triggers, views, functions
-4. Inserts demo data (3 test users)
+# View connection string
+postgresql://cityairq_user:cityairq_password_2025@localhost:5432/cityairq
+```
+
+## Commands
+
+### Database Operations
+
+```bash
+# List databases
+docker exec cityairq-postgres psql -U cityairq_user -l
+
+# List tables
+docker exec cityairq-postgres psql -U cityairq_user -d cityairq -c "\dt"
+
+# View table schema
+docker exec cityairq-postgres psql -U cityairq_user -d cityairq -c "\d users"
+
+# Query users
+docker exec cityairq-postgres psql -U cityairq_user -d cityairq -c "SELECT * FROM users;"
+```
+
+### Backup and Restore
+
+```bash
+# Backup database
+docker exec cityairq-postgres pg_dump -U cityairq_user cityairq > backup.sql
+
+# Restore database
+docker exec -i cityairq-postgres psql -U cityairq_user cityairq < backup.sql
+```
+
+### Reset Data
+
+```bash
+# Truncate all tables
+docker exec cityairq-postgres psql -U cityairq_user -d cityairq -c "
+TRUNCATE TABLE user_activity CASCADE;
+TRUNCATE TABLE user_profiles CASCADE;
+TRUNCATE TABLE users CASCADE;
+"
+
+# Or use reset script
+./scripts/reset.sh
+```
+
+## Files
+
+### init-db.sql
+
+Complete database initialization script:
+- Creates tables with proper constraints
+- Sets up indexes for performance
+- Creates views for common queries
+- Defines triggers for automation
+- Inserts demo data (3 users)
+
+Automatically executed on first container start.
+
+## Configuration
+
+### Environment Variables
+
+```bash
+POSTGRES_DB=cityairq
+POSTGRES_USER=cityairq_user
+POSTGRES_PASSWORD=cityairq_password_2025
+POSTGRES_HOST=postgres
+POSTGRES_PORT=5432
+```
+
+### Connection Pooling
+
+Database Service uses connection pooling:
+- Min connections: 5
+- Max connections: 20
+- Pool recycle: 3600s
 
 ## Demo Data
 
-Pre-populated users (for testing):
+Three pre-configured users synced with Keycloak:
 
-| Email | Role | Password (in Keycloak) |
-|-------|------|------------------------|
-| admin@cityairq.com | admin | admin123 |
-| editor@cityairq.com | editor | test123 |
-| viewer@cityairq.com | viewer | test123 |
-
-**Note:** `keycloak_id` values are placeholders and will be updated when users first authenticate.
-
-## Connection Details
-
-### From Docker Network
-```
-Host: postgres
-Port: 5432
-Database: cityairq
-User: cityairq_user
-Password: cityairq_password_2025
-```
-
-### From Localhost
-```
-Host: localhost
-Port: 5432
-Database: cityairq
-User: cityairq_user
-Password: cityairq_password_2025
-```
-
-## Connecting to Database
-
-### Using psql (inside container)
-```bash
-docker exec -it cityairq-postgres psql -U cityairq_user -d cityairq
-```
-
-### Using psql (from host)
-```bash
-psql -h localhost -p 5432 -U cityairq_user -d cityairq
-```
-
-### Using Database Service API
-```bash
-# Health check (verifies connection)
-curl http://localhost:8002/health
-
-# Get all users
-curl http://localhost:8002/users
-```
-
-## Common Queries
-
-### View all users
 ```sql
-SELECT id, email, role, active, created_at 
-FROM users 
-ORDER BY created_at DESC;
-```
+-- Admin user
+INSERT INTO users (keycloak_id, email, username, role) VALUES
+('admin-001', 'admin@cityairq.com', 'admin', 'admin');
 
-### View user with profile
-```sql
-SELECT * FROM user_details WHERE email = 'editor@cityairq.com';
-```
+-- Editor user
+INSERT INTO users (keycloak_id, email, username, role) VALUES
+('editor-001', 'editor@cityairq.com', 'editor', 'editor');
 
-### Count users by role
-```sql
-SELECT * FROM active_users_by_role;
-```
-
-### View recent activity
-```sql
-SELECT 
-    u.email,
-    ua.activity_type,
-    ua.activity_description,
-    ua.created_at
-FROM user_activity ua
-JOIN users u ON ua.user_id = u.id
-ORDER BY ua.created_at DESC
-LIMIT 20;
-```
-
-### Find users with alerts enabled
-```sql
-SELECT u.email, up.alerts_enabled, up.alert_threshold_pm10
-FROM users u
-JOIN user_profiles up ON u.id = up.user_id
-WHERE up.alerts_enabled = TRUE;
-```
-
-## Database Maintenance
-
-### Backup Database
-```bash
-docker exec cityairq-postgres pg_dump -U cityairq_user cityairq > backup.sql
-```
-
-### Restore Database
-```bash
-cat backup.sql | docker exec -i cityairq-postgres psql -U cityairq_user -d cityairq
-```
-
-### Reset Database (WARNING: Deletes all data)
-```bash
-# Stop services
-docker compose -f deploy/docker-compose.dev.yml down
-
-# Remove volume
-docker volume rm deploy_postgres-data
-
-# Restart (will re-initialize from init-db.sql)
-docker compose -f deploy/docker-compose.dev.yml up postgres
+-- Viewer user
+INSERT INTO users (keycloak_id, email, username, role) VALUES
+('viewer-001', 'viewer@cityairq.com', 'viewer', 'viewer');
 ```
 
 ## Performance
 
 ### Indexes
-Indexes are created on frequently queried columns:
-- `users.keycloak_id` (JWT validation)
-- `users.email` (user lookups)
-- `users.role` (filtering by role)
-- `users.active` (active users only)
-- `user_activity.user_id, created_at` (activity history)
 
-### Connection Pooling
-Database Service maintains a connection pool:
-- 10 permanent connections
-- 20 overflow connections (on demand)
-- Total: 30 concurrent connections maximum
+```sql
+CREATE INDEX idx_users_keycloak_id ON users(keycloak_id);
+CREATE INDEX idx_users_email ON users(email);
+CREATE INDEX idx_users_active ON users(active);
+CREATE INDEX idx_user_activity_user_id ON user_activity(user_id);
+```
+
+### Query Optimization
+
+Use prepared statements and connection pooling (handled by Database Service).
 
 ## Monitoring
 
-### Check active connections
-```sql
-SELECT count(*) 
-FROM pg_stat_activity 
-WHERE datname = 'cityairq';
-```
+### Database Size
 
-### View slow queries
-```sql
-SELECT 
-    pid,
-    now() - pg_stat_activity.query_start AS duration,
-    query
-FROM pg_stat_activity
-WHERE state = 'active' 
-  AND now() - pg_stat_activity.query_start > interval '1 second';
-```
-
-### Database size
-```sql
+```bash
+docker exec cityairq-postgres psql -U cityairq_user -d cityairq -c "
 SELECT pg_size_pretty(pg_database_size('cityairq'));
+"
 ```
 
-### Table sizes
-```sql
-SELECT 
-    tablename,
-    pg_size_pretty(pg_total_relation_size(schemaname||'.'||tablename)) AS size
-FROM pg_tables
-WHERE schemaname = 'public'
-ORDER BY pg_total_relation_size(schemaname||'.'||tablename) DESC;
+### Table Statistics
+
+```bash
+docker exec cityairq-postgres psql -U cityairq_user -d cityairq -c "
+SELECT schemaname, tablename, n_live_tup 
+FROM pg_stat_user_tables;
+"
 ```
 
-## Security
+### Active Connections
 
-### User Permissions
-The `cityairq_user` has:
-- All privileges on all tables
-- Execute permissions on all functions
-- Access only to `cityairq` database (not `postgres` or other databases)
-
-### Password Management
-**Change default password in production!**
-
-Update in:
-1. `.env` file: `POSTGRES_PASSWORD=new_secure_password`
-2. Restart PostgreSQL container
+```bash
+docker exec cityairq-postgres psql -U cityairq_user -d cityairq -c "
+SELECT count(*) FROM pg_stat_activity 
+WHERE datname = 'cityairq';
+"
+```
 
 ## Troubleshooting
 
-### Cannot connect to database
+### Connection refused
 
-**Symptoms:**
-```
-psql: could not connect to server: Connection refused
-```
-
-**Solution:**
 ```bash
-# Check if container is running
-docker ps | grep postgres
+# Check PostgreSQL is running
+docker exec cityairq-postgres pg_isready -U cityairq_user
 
-# Check logs
-docker compose -f deploy/docker-compose.dev.yml logs postgres
-
-# Restart container
-docker compose -f deploy/docker-compose.dev.yml restart postgres
+# View logs
+docker logs cityairq-postgres
 ```
 
-### Schema not initialized
+### Schema changes
 
-**Symptoms:**
-```
-ERROR: relation "users" does not exist
-```
-
-**Solution:**
 ```bash
-# Remove volume and restart (will re-run init-db.sql)
-docker compose -f deploy/docker-compose.dev.yml down -v
-docker compose -f deploy/docker-compose.dev.yml up postgres
+# Apply new schema
+docker exec -i cityairq-postgres psql -U cityairq_user -d cityairq < new-schema.sql
+
+# Or connect interactively
+docker exec -it cityairq-postgres psql -U cityairq_user -d cityairq
 ```
 
-### Too many connections
+### Permission errors
 
-**Symptoms:**
-```
-FATAL: sorry, too many clients already
-```
-
-**Solution:**
 ```bash
-# Check active connections
-docker exec -it cityairq-postgres psql -U cityairq_user -d cityairq -c "SELECT count(*) FROM pg_stat_activity;"
-
-# Increase max_connections (add to docker-compose.yml)
-command: postgres -c max_connections=200
-```
-
-### Disk space full
-
-**Symptoms:**
-```
-ERROR: could not extend file: No space left on device
-```
-
-**Solution:**
-```bash
-# Check volume size
-docker system df -v
-
-# Clean old data
-docker volume prune
-
-# Vacuum database
-docker exec -it cityairq-postgres psql -U cityairq_user -d cityairq -c "VACUUM FULL;"
-```
-
-## Configuration Files
-
-- **init-db.sql** - Schema initialization script (run once on first startup)
-- Located in: `config/postgres/init-db.sql`
-- Mounted to: `/docker-entrypoint-initdb.d/init-db.sql` in container
-
-## Docker Compose Configuration
-
-```yaml
-postgres:
-  image: postgres:16-alpine
-  environment:
-    POSTGRES_DB: cityairq
-    POSTGRES_USER: cityairq_user
-    POSTGRES_PASSWORD: cityairq_password_2025
-  volumes:
-    - postgres-data:/var/lib/postgresql/data
-    - ../config/postgres/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
-  ports:
-    - "5432:5432"
+# Grant permissions
+docker exec cityairq-postgres psql -U cityairq_user -d cityairq -c "
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO cityairq_user;
+"
 ```
 
 ## References
 
-- [PostgreSQL Documentation](https://www.postgresql.org/docs/)
-- [SQLAlchemy ORM](https://docs.sqlalchemy.org/)
-- [FastAPI + PostgreSQL](https://fastapi.tiangolo.com/tutorial/sql-databases/)
+- PostgreSQL Documentation: https://www.postgresql.org/docs/
+- SQLAlchemy (used by Database Service): https://www.sqlalchemy.org/

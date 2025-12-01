@@ -1,137 +1,153 @@
-# Common - Shared Libraries for CityAirQ
+# Common - Shared Kafka Library
 
-This directory contains shared code used across multiple microservices.
+Shared Python library for Kafka messaging used across CityAirQ microservices. Provides publisher/subscriber pattern similar to Google Pub/Sub.
 
-## Contents
+## Purpose
 
-### `kafka_client.py` - Kafka Publisher/Subscriber
+Centralized Kafka client implementation that abstracts message publishing and consumption logic. Used by Gateway (producer) and User Profile Service (consumer).
 
-Provides a clean abstraction over Apache Kafka, similar to Google Pub/Sub pattern.
+## Components
 
-**Classes:**
-- `KafkaPublisher` - Publish messages to Kafka topics
-- `KafkaSubscriber` - Subscribe to Kafka topics with async callbacks
+### kafka_client.py
 
-**Example - Publishing:**
+**KafkaPublisher** - Publishes messages to Kafka topics
+- Configured with `acks='all'` for reliability
+- Uses gzip compression
+- 3 retries with timeout
+- JSON serialization
+
+**KafkaSubscriber** - Consumes messages from Kafka topics
+- Async callback processing
+- Manual offset commit (only on success)
+- Consumer group management
+- Error handling with retry logic
+
+### message_schemas.py
+
+**EventType** - Enum of supported events:
+- USER_REGISTERED
+- USER_LOGIN
+- USER_LOGOUT
+- ROLE_UPDATED
+- PROFILE_UPDATED
+- PASSWORD_CHANGED
+- EMAIL_VERIFIED
+- USER_DEACTIVATED
+
+**UserEventMessage** - Pydantic model for user events:
+- event_type: EventType
+- event_id: UUID
+- timestamp: datetime
+- keycloak_id: str
+- Optional fields: email, username, role, etc.
+
+**AirQualityDataMessage** - Prepared for sensor data (future use)
+
+## Usage
+
+### Publishing Messages
+
 ```python
 from common import KafkaPublisher, UserEventMessage, EventType
 
-publisher = KafkaPublisher(bootstrap_servers='kafka:29092')
+# Create publisher
+publisher = KafkaPublisher(
+    bootstrap_servers='kafka:29092',
+    client_id='gateway-service'
+)
 
+# Create message
 message = UserEventMessage(
     event_type=EventType.USER_REGISTERED,
-    event_id="550e8400-e29b-41d4-a716-446655440000",
-    keycloak_id="keycloak-123",
-    email="user@cityairq.com",
-    role="viewer"
+    keycloak_id='user-123',
+    email='user@example.com',
+    role='viewer'
 )
 
-publisher.publish_message('user_topic', message)
-publisher.close()
+# Publish
+publisher.publish_message('user_topic', message.model_dump())
 ```
 
-**Example - Subscribing:**
+### Consuming Messages
+
 ```python
 from common import KafkaSubscriber
-import asyncio
 
 async def process_message(message):
-    data = message.value
-    print(f"Received: {data['event_type']}")
-    # Process the message...
+    event_data = message.value
+    print(f"Received: {event_data['event_type']}")
+    # Process event...
+    return True  # Return True to commit offset
 
+# Create subscriber
 subscriber = KafkaSubscriber(
     topic='user_topic',
-    group_id='user-profile-service',
-    process_message=process_message
+    group_id='my-consumer-group',
+    process_message=process_message,
+    bootstrap_servers='kafka:29092'
 )
 
-# Run subscriber
-asyncio.run(subscriber.start_subscriber())
-```
-
-### `message_schemas.py` - Pydantic Message Models
-
-**Classes:**
-- `EventType` - Enum of user event types
-- `UserEventMessage` - Schema for user_topic messages
-- `AirQualityDataMessage` - Schema for sensor data (M3)
-
-**Example:**
-```python
-from common import UserEventMessage, EventType
-from datetime import datetime
-
-message = UserEventMessage(
-    event_type=EventType.USER_LOGIN,
-    event_id="uuid-here",
-    timestamp=datetime.utcnow(),
-    keycloak_id="keycloak-123",
-    email="user@test.com",
-    ip_address="192.168.1.1"
-)
-
-# Serialize to dict
-message_dict = message.model_dump(mode='json')
-
-# Validate from dict
-message = UserEventMessage(**message_dict)
-```
-
-## Installation
-
-This is a local package. Services using it should:
-
-1. Add to Python path:
-```python
-import sys
-sys.path.insert(0, '/app/common')
-```
-
-2. Or install in development mode:
-```bash
-pip install -e /path/to/common
-```
-
-## Dependencies
-
-```
-kafka-python>=2.0.2
-pydantic>=2.5.3
-```
-
-## Usage in Microservices
-
-**Gateway (Producer):**
-```python
-from common import KafkaPublisher, UserEventMessage, EventType
-
-publisher = KafkaPublisher()
-# ... publish messages
-```
-
-**User-Profile-Service (Consumer):**
-```python
-from common import KafkaSubscriber
-
-async def handle_user_event(message):
-    # Process event
-    pass
-
-subscriber = KafkaSubscriber(
-    topic='user_topic',
-    group_id='user-profile-service',
-    process_message=handle_user_event
-)
+# Start consuming
+await subscriber.start_subscriber()
 ```
 
 ## Configuration
 
-Default Kafka bootstrap server: `kafka:29092` (Docker network)
+### Environment Variables
 
-For local development outside Docker, use: `localhost:9092`
+```bash
+KAFKA_BOOTSTRAP_SERVERS=kafka:29092  # Kafka broker address
+KAFKA_USER_TOPIC=user_topic          # Topic name
+```
+
+### Consumer Group
+
+Each consumer must have a unique group_id. Multiple consumers with the same group_id will share partitions (parallel processing).
 
 ## Error Handling
 
-- Publisher: Retries 3 times, raises `KafkaError` on failure
-- Subscriber: Logs errors, doesn't commit failed messages (will retry)
+### Publisher
+- Retries 3 times on failure
+- Throws exception after max retries
+- Blocks until message is sent or fails
+
+### Subscriber
+- Logs errors but continues consuming
+- Does NOT commit offset on error (message will retry)
+- Infinite retry for failed messages
+
+## Testing
+
+```python
+# Test publisher
+from common import KafkaPublisher
+
+pub = KafkaPublisher(bootstrap_servers='localhost:9092')
+pub.publish_message('test_topic', {'test': 'data'})
+
+# Test subscriber
+from common import KafkaSubscriber
+
+async def test_callback(msg):
+    print(msg.value)
+    return True
+
+sub = KafkaSubscriber('test_topic', 'test-group', test_callback, 'localhost:9092')
+await sub.start_subscriber()
+```
+
+## Dependencies
+
+- kafka-python==2.0.2
+- pydantic==2.5.3
+
+## Integration
+
+Services using this library:
+- Gateway (microservices/gateway) - Publisher
+- User Profile Service (microservices/user_profile_service) - Subscriber
+
+## References
+
+- Kafka Python Documentation: https://kafka-python.readthedocs.io
+- Pydantic Documentation: https://docs.pydantic.dev
