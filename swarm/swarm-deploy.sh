@@ -41,6 +41,11 @@ docker build -t cityairq-user-profile-service:latest \
   .
 
 echo ""
+echo "Building React Client..."
+docker build -t cityairq-react-client:latest \
+  client/
+
+echo ""
 echo "All images built successfully"
 echo ""
 

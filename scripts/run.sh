@@ -78,6 +78,14 @@ until curl -sf http://localhost:8001/health > /dev/null 2>&1; do
 done
 echo "Gateway ready!"
 
+# Wait for React Client
+echo "Waiting for React Client..."
+until curl -sf http://localhost:3000/health > /dev/null 2>&1; do
+    printf '.'
+    sleep 2
+done
+echo "React Client ready!"
+
 echo ""
 echo "All services are running!"
 echo ""
@@ -90,6 +98,7 @@ echo "   Database API Docs:   http://localhost:8002/docs"
 echo "   PostgreSQL:          localhost:5432 (cityairq_user/cityairq_password_2025)"
 echo "   Kafka:               localhost:9092"
 echo "   Redis:               localhost:6379 (redis_password_2025)"
+echo "   React Client:        http://localhost:3000"
 echo ""
 echo "  View logs: docker compose -f deploy/docker-compose.dev.yml logs -f"
 echo "  Stop all:  ./scripts/stop.sh"

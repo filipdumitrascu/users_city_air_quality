@@ -212,6 +212,25 @@ services:
           cpus: '0.5'
           memory: 256M
 
+# ==================== REACT CLIENT ====================
+  react-client:
+    image: cityairq-react-client:latest
+    ports:
+      - "3000:80"
+    networks:
+      - frontend-network
+    deploy:
+      replicas: 3
+      restart_policy:
+        condition: on-failure
+      update_config:
+        parallelism: 1
+        delay: 10s
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
 networks:
   frontend-network:
     driver: overlay
