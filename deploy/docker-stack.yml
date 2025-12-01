@@ -1,0 +1,229 @@
+services:
+  # ==================== KEYCLOAK (SSO) ====================
+  keycloak:
+    image: quay.io/keycloak/keycloak:23.0
+    command:
+      - start-dev
+      - --import-realm
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+      KC_DB: dev-file
+      KC_HOSTNAME: localhost
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+      KC_LOG_LEVEL: INFO
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true"
+    ports:
+      - "8080:8080"
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+    networks:
+      - frontend-network
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  # ==================== POSTGRESQL ====================
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: cityairq
+      POSTGRES_USER: cityairq_user
+      POSTGRES_PASSWORD: cityairq_password_2025
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - database-network
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager  # Database on manager node for persistence
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+
+  # ==================== ZOOKEEPER ====================
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    networks:
+      - backend-network
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+
+  # ==================== KAFKA ====================
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,PLAINTEXT_INTERNAL://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT_INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+    ports:
+      - "9092:9092"
+    networks:
+      - backend-network
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 1G
+
+  # ==================== REDIS ====================
+  redis:
+    image: redis:7-alpine
+    command: redis-server --requirepass redis_password_2025 --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - backend-network
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  # ==================== DATABASE SERVICE ====================
+  database-service:
+    image: cityairq-database-service:latest
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: cityairq
+      POSTGRES_USER: cityairq_user
+      POSTGRES_PASSWORD: cityairq_password_2025
+      DATABASE_SERVICE_PORT: 8002
+      LOG_LEVEL: INFO
+      ENVIRONMENT: production
+    ports:
+      - "8002:8002"
+    networks:
+      - backend-network
+      - database-network
+    deploy:
+      replicas: 3  # Scale for high availability
+      restart_policy:
+        condition: on-failure
+      update_config:
+        parallelism: 1
+        delay: 10s
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+
+  # ==================== GATEWAY ====================
+  gateway:
+    image: cityairq-gateway:latest
+    environment:
+      SERVICE_PORT: 8001
+      LOG_LEVEL: INFO
+      ENVIRONMENT: production
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_USER_TOPIC: user_topic
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_REALM: cityairq
+      DATABASE_SERVICE_URL: http://database-service:8002
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: redis_password_2025
+    ports:
+      - "8001:8001"
+    networks:
+      - frontend-network
+      - backend-network
+    deploy:
+      replicas: 5  # High replication for API gateway
+      restart_policy:
+        condition: on-failure
+      update_config:
+        parallelism: 2
+        delay: 10s
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  # ==================== USER PROFILE SERVICE ====================
+  user-profile-service:
+    image: cityairq-user-profile-service:latest
+    environment:
+      LOG_LEVEL: INFO
+      ENVIRONMENT: production
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_USER_TOPIC: user_topic
+      KAFKA_CONSUMER_GROUP_ID: user-profile-service-group
+      DATABASE_SERVICE_URL: http://database-service:8002
+    networks:
+      - backend-network
+    deploy:
+      replicas: 3  # Multiple consumers for parallel processing
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+networks:
+  frontend-network:
+    driver: overlay
+    attachable: true
+  backend-network:
+    driver: overlay
+    attachable: true
+  database-network:
+    driver: overlay
+    attachable: true
+
+volumes:
+  keycloak-data:
+  postgres-data:
+  redis-data:
