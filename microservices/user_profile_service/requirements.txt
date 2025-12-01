@@ -1,0 +1,12 @@
+# Kafka
+kafka-python==2.0.2
+
+# HTTP client
+httpx==0.26.0
+
+# Pydantic for validation
+pydantic==2.5.3
+pydantic[email]==2.5.3
+
+# Utilities
+python-dotenv==1.0.0

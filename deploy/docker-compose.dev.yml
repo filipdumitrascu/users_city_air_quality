@@ -205,6 +205,37 @@ services:
       start_period: 40s
     restart: unless-stopped
 
+  # ==================== USER PROFILE SERVICE ====================
+  user-profile-service:
+    build:
+      context: ../
+      dockerfile: microservices/user_profile_service/Dockerfile
+    container_name: cityairq-user-profile-service
+    environment:
+      # Service configuration
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      
+      # Kafka configuration
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_USER_TOPIC: user_topic
+      KAFKA_CONSUMER_GROUP_ID: user-profile-service-group
+      
+      # Database Service URL
+      DATABASE_SERVICE_URL: http://database-service:8002
+      
+      # Retry configuration
+      MAX_RETRIES: 3
+      RETRY_DELAY: 5
+    networks:
+      - backend-network
+    depends_on:
+      kafka:
+        condition: service_healthy
+      database-service:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   keycloak-data:
     driver: local
