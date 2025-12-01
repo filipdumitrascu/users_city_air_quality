@@ -9,9 +9,9 @@ from typing import Optional, List
 import logging
 import sys
 
-from config import get_settings
-from models import User, UserProfile, UserActivity
-from postgres_client import get_postgres_client
+from .config import get_settings
+from .models import User, UserProfile, UserActivity
+from .postgres_client import get_postgres_client
 
 # Configure logging
 logging.basicConfig(
