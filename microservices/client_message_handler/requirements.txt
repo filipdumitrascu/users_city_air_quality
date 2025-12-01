@@ -1,0 +1,18 @@
+# FastAPI and server
+fastapi==0.109.0
+uvicorn[standard]==0.27.0
+pydantic==2.5.3
+pydantic[email]==2.5.3
+
+# Kafka
+kafka-python==2.0.2
+
+# HTTP client (pentru future Keycloak integration)
+httpx==0.26.0
+
+# Utilities
+python-dotenv==1.0.0
+python-multipart==0.0.6
+
+# JWT validation (pentru M3)
+python-jose[cryptography]==3.3.0
