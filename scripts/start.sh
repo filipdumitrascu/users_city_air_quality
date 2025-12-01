@@ -54,16 +54,34 @@ until curl -sf http://localhost:8002/health > /dev/null 2>&1; do
 done
 echo "Database Service ready!"
 
+# Wait for Kafka
+echo "Waiting for Kafka..."
+until docker exec cityairq-kafka kafka-broker-api-versions --bootstrap-server localhost:9092 > /dev/null 2>&1; do
+    printf '.'
+    sleep 2
+done
+echo "Kafka ready!"
+
+# Wait for Gateway
+echo "Waiting for Gateway..."
+until curl -sf http://localhost:8001/health > /dev/null 2>&1; do
+    printf '.'
+    sleep 2
+done
+echo "Gateway ready!"
+
 echo ""
 echo "All services are running!"
 echo ""
 echo "   Access points:"
 echo "   Keycloak Admin:      http://localhost:8080 (admin/admin)"
+echo "   Gateway Service:     http://localhost:8001"
+echo "   Gateway API Docs:    http://localhost:8001/docs"
 echo "   Database Service:    http://localhost:8002"
-echo "   API Documentation:   http://localhost:8002/docs"
+echo "   Database API Docs:   http://localhost:8002/docs"
 echo "   PostgreSQL:          localhost:5432 (cityairq_user/cityairq_password_2025)"
+echo "   Kafka:               localhost:9092"
 echo ""
 echo "  View logs: docker compose -f deploy/docker-compose.dev.yml logs -f"
 echo "  Stop all:  ./scripts/stop.sh"
 echo ""
-
