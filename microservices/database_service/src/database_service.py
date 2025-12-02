@@ -126,12 +126,28 @@ async def create_user(user_data: UserCreate):
             role=user_data.role,
             email_verified=user_data.email_verified
         )
-        
+
+        user_dict = {
+            "id": str(user.id),
+            "keycloak_id": user.keycloak_id,
+            "email": user.email,
+            "username": user.username,
+            "first_name": user.first_name,
+            "last_name": user.last_name,
+            "role": user.role,
+            "active": user.active,
+            "email_verified": user.email_verified,
+            "created_at": user.created_at.isoformat(),
+            "updated_at": user.updated_at.isoformat(),
+            "last_login": user.last_login.isoformat() if user.last_login else None
+        }
+
         return {
             "status": "success",
             "message": "User created successfully",
-            "user": user.to_dict()
+            "user": user_dict
         }
+
     except Exception as e:
         logger.error(f"Error creating user: {e}")
         raise HTTPException(

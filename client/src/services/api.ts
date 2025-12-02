@@ -12,7 +12,7 @@ const api = axios.create({
 
 // Request interceptor for adding auth token (M3)
 api.interceptors.request.use(
-  (config) => {
+  (config: any) => {
     // TODO M3: Add JWT token from localStorage
     // const token = localStorage.getItem('token');
     // if (token) {
@@ -20,15 +20,15 @@ api.interceptors.request.use(
     // }
     return config;
   },
-  (error) => {
+  (error: any) => {
     return Promise.reject(error);
   }
 );
 
 // Response interceptor for error handling
 api.interceptors.response.use(
-  (response) => response,
-  (error) => {
+  (response: any) => response,
+  (error: { response: { status: number; }; }) => {
     if (error.response?.status === 401) {
       // TODO M3: Redirect to login
       console.error('Unauthorized - redirect to login');
@@ -84,19 +84,19 @@ export const mockLogin = async (email: string, password: string) => {
 // Get all users
 export const getUsers = async (): Promise<User[]> => {
   const response = await api.get('/users');
-  return response.data;
+  return response.data.users || response.data;
 };
 
 // Get user statistics
 export const getUserStats = async (): Promise<UserStats> => {
   const response = await api.get('/statistics');
-  return response.data;
+  return response.data.statistics || response.data;
 };
 
 // Get user by Keycloak ID
 export const getUserByKeycloakId = async (keycloakId: string): Promise<User> => {
   const response = await api.get(`/users/keycloak/${keycloakId}`);
-  return response.data.user;
+  return response.data.user || response.data;
 };
 
 // Health check
