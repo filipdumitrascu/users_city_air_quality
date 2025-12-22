@@ -1,5 +1,5 @@
 services:
-  # ==================== KEYCLOAK (SSO) ====================
+  # KEYCLOAK (SSO)
   keycloak:
     image: quay.io/keycloak/keycloak:23.0
     container_name: cityairq-keycloak
@@ -43,7 +43,7 @@ services:
       start_period: 60s
     restart: unless-stopped
 
-  # ==================== POSTGRESQL (Database) ====================
+  # POSTGRESQL (Users Database) 
   postgres:
     image: postgres:16-alpine
     container_name: cityairq-postgres
@@ -70,7 +70,7 @@ services:
       start_period: 10s
     restart: unless-stopped
 
-  # ==================== DATABASE SERVICE ====================
+  # DATABASE SERVICE 
   database-service:
     build:
       context: ../
@@ -111,7 +111,7 @@ services:
       start_period: 40s
     restart: unless-stopped
 
-  # ==================== ZOOKEEPER (Kafka Dependency) ====================
+  # ZOOKEEPER (Kafka Dependency) 
   zookeeper:
     image: confluentinc/cp-zookeeper:7.5.0
     container_name: cityairq-zookeeper
@@ -129,7 +129,7 @@ services:
       retries: 5
     restart: unless-stopped
 
-  # ==================== KAFKA BROKER ====================
+  # KAFKA BROKER 
   kafka:
     image: confluentinc/cp-kafka:7.5.0
     container_name: cityairq-kafka
@@ -172,7 +172,7 @@ services:
       start_period: 30s
     restart: unless-stopped
 
-# ==================== REDIS (Cache) ====================
+  # REDIS (Cache) 
   redis:
     image: redis:7-alpine
     container_name: cityairq-redis
@@ -190,7 +190,7 @@ services:
       retries: 5
     restart: unless-stopped
 
-  # ==================== GATEWAY (Client Message Handler) ====================
+  # GATEWAY (Client Message Handler) 
   gateway:
     build:
       context: ../
@@ -237,7 +237,7 @@ services:
       start_period: 40s
     restart: unless-stopped
 
-  # ==================== USER PROFILE SERVICE ====================
+  # USER PROFILE SERVICE 
   user-profile-service:
     build:
       context: ../
@@ -268,7 +268,7 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # ==================== INGEST SERVICE ====================
+  # INGEST SERVICE 
   ingest-service:
     build:
       context: ../
@@ -299,7 +299,7 @@ services:
       start_period: 40s
     restart: unless-stopped
 
-  # ==================== DATA PROVIDER SERVICE ====================
+  # DATA PROVIDER SERVICE 
   data-provider-service:
     build:
       context: ../
@@ -328,7 +328,7 @@ services:
       kafka:
         condition: service_healthy
       questdb:
-        condition: service_healthy
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8004/health"]
       interval: 30s
@@ -337,7 +337,7 @@ services:
       start_period: 40s
     restart: unless-stopped
 
-# ==================== QUESTDB (Time-Series Database) ====================
+  # QUESTDB (Time-Series Database) 
   questdb:
     image: questdb/questdb:7.3.10
     container_name: cityairq-questdb
@@ -353,14 +353,14 @@ services:
     networks:
       - backend-network
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:9000 || exit 1"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
+      test: ["CMD-SHELL", "nc -z localhost 9000"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
       start_period: 30s
     restart: unless-stopped
 
-# ==================== REACT CLIENT ====================
+  # REACT CLIENT 
   react-client:
     build:
       context: ../client

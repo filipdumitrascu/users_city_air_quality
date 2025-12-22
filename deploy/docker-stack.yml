@@ -1,5 +1,5 @@
 services:
-  # ==================== KEYCLOAK (SSO) ====================
+  # KEYCLOAK (SSO) 
   keycloak:
     image: quay.io/keycloak/keycloak:23.0
     command:
@@ -35,7 +35,7 @@ services:
           cpus: '0.5'
           memory: 512M
 
-  # ==================== POSTGRESQL ====================
+  # POSTGRESQL 
   postgres:
     image: postgres:16-alpine
     environment:
@@ -61,7 +61,7 @@ services:
           cpus: '1.0'
           memory: 512M
 
-  # ==================== ZOOKEEPER ====================
+  # ZOOKEEPER 
   zookeeper:
     image: confluentinc/cp-zookeeper:7.5.0
     environment:
@@ -79,7 +79,7 @@ services:
       restart_policy:
         condition: on-failure
 
-  # ==================== KAFKA ====================
+  # KAFKA 
   kafka:
     image: confluentinc/cp-kafka:7.5.0
     environment:
@@ -111,7 +111,7 @@ services:
           cpus: '2.0'
           memory: 1G
 
-  # ==================== REDIS ====================
+  # REDIS 
   redis:
     image: redis:7-alpine
     command: redis-server --requirepass redis_password_2025 --maxmemory 256mb --maxmemory-policy allkeys-lru
@@ -130,7 +130,7 @@ services:
           cpus: '0.5'
           memory: 256M
 
-  # ==================== DATABASE SERVICE ====================
+  # DATABASE SERVICE 
   database-service:
     image: cityairq-database-service:latest
     environment:
@@ -139,6 +139,9 @@ services:
       POSTGRES_DB: cityairq
       POSTGRES_USER: cityairq_user
       POSTGRES_PASSWORD: cityairq_password_2025
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: redis_password_2025
       DATABASE_SERVICE_PORT: 8002
       LOG_LEVEL: INFO
       ENVIRONMENT: production
@@ -161,7 +164,7 @@ services:
           cpus: '0.5'
           memory: 512M
 
-  # ==================== GATEWAY ====================
+  # GATEWAY 
   gateway:
     image: cityairq-gateway:latest
     environment:
@@ -176,6 +179,7 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: redis_password_2025
+      KEYCLOAK_CLIENT_ID: cityairq-client
     ports:
       - "8001:8001"
     networks:
@@ -193,7 +197,7 @@ services:
           cpus: '0.5'
           memory: 256M
 
-  # ==================== USER PROFILE SERVICE ====================
+  # USER PROFILE SERVICE 
   user-profile-service:
     image: cityairq-user-profile-service:latest
     environment:
@@ -214,7 +218,88 @@ services:
           cpus: '0.5'
           memory: 256M
 
-# ==================== REACT CLIENT ====================
+  # INGEST SERVICE 
+  ingest-service:
+    image: cityairq-ingest-service:latest
+    environment:
+      SERVICE_NAME: ingest-service
+      SERVICE_PORT: 8003
+      LOG_LEVEL: INFO
+      ENVIRONMENT: production
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_SENSOR_TOPIC: sensor_data_topic
+    ports:
+      - "8003:8003"
+    networks:
+      - backend-network
+    deploy:
+      replicas: 3
+      restart_policy:
+        condition: on-failure
+      update_config:
+        parallelism: 1
+        delay: 10s
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  # DATA PROVIDER SERVICE 
+  data-provider-service:
+    image: cityairq-data-provider-service:latest
+    environment:
+      SERVICE_NAME: data-provider-service
+      SERVICE_PORT: 8004
+      LOG_LEVEL: INFO
+      ENVIRONMENT: production
+      QUESTDB_HOST: questdb
+      QUESTDB_PORT: 8812
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_SENSOR_TOPIC: sensor_data_topic
+      KAFKA_CONSUMER_GROUP: data-provider-group
+    ports:
+      - "8004:8004"
+    networks:
+      - backend-network
+    deploy:
+      replicas: 3
+      restart_policy:
+        condition: on-failure
+      update_config:
+        parallelism: 1
+        delay: 10s
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+
+  # QUESTDB 
+  questdb:
+    image: questdb/questdb:7.3.10
+    ports:
+      - "9000:9000"
+      - "8812:8812"
+      - "9009:9009"
+    environment:
+      QDB_TELEMETRY_ENABLED: "false"
+      QDB_HTTP_MIN_ENABLED: "true"
+    volumes:
+      - questdb-data:/var/lib/questdb
+    networks:
+      - backend-network
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G
+
+  # REACT CLIENT 
   react-client:
     image: cityairq-react-client:latest
     ports:
@@ -250,3 +335,4 @@ volumes:
   keycloak-data:
   postgres-data:
   redis-data:
+  questdb-data:
