@@ -15,8 +15,8 @@ import sys
 sys.path.insert(0, '/app/common')
 from common import KafkaSubscriber
 
-from config import settings
-from questdb_client import QuestDBClient
+from .config import settings
+from .questdb_client import QuestDBClient
 
 # Configure logging
 logging.basicConfig(

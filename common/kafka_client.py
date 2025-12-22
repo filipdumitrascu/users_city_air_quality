@@ -11,6 +11,7 @@ from typing import Callable, Optional, Dict, Any
 from kafka import KafkaProducer, KafkaConsumer
 from kafka.errors import KafkaError
 from pydantic import BaseModel
+import threading
 
 logger = logging.getLogger(__name__)
 
@@ -202,45 +203,40 @@ class KafkaSubscriber:
             # In production, implement retry logic with dead letter queue
 
     async def start_subscriber(self):
-        """
-        Start consuming messages from Kafka topic
-
-        Runs indefinitely in async event loop
-        """
-        try:
-            # Create consumer
-            self.consumer = KafkaConsumer(
-                self.topic,
-                **self.consumer_config
-            )
-
-            logger.info(f"Listening for messages on topic '{self.topic}'...")
-
-            # Get current event loop
-            loop = asyncio.get_running_loop()
-
-            # Consume messages indefinitely
-            for message in self.consumer:
-                logger.debug(
-                    f"Received message: partition={message.partition}, "
-                    f"offset={message.offset}, key={message.key}"
+        """Start consuming messages in background thread"""
+        
+        main_loop = asyncio.get_running_loop()
+        
+        def _consume_loop():
+            """Blocking Kafka consumer loop"""
+            try:
+                self.consumer = KafkaConsumer(
+                    self.topic,
+                    **self.consumer_config
                 )
-
-                # Process message asynchronously
-                await self.callback(message)
-
-                # Allow other coroutines to run
-                await asyncio.sleep(0)
-
-        except KeyboardInterrupt:
-            logger.info("Subscriber stopped by user")
-        except Exception as e:
-            logger.error(f"Error in subscriber loop: {e}", exc_info=True)
-            raise
-        finally:
-            if self.consumer:
-                self.consumer.close()
-                logger.info("KafkaSubscriber closed")
+                logger.info(f"Listening for messages on topic '{self.topic}'...")
+                
+                for message in self.consumer:
+                    logger.debug(f"Received message: partition={message.partition}")
+                    
+                    # Process message in MAIN loop (FastAPI's loop)
+                    future = asyncio.run_coroutine_threadsafe(
+                        self.callback(message),
+                        main_loop
+                    )
+                    
+                    try:
+                        future.result(timeout=30)  # Wait max 30s
+                    except Exception as e:
+                        logger.error(f"Message processing failed: {e}")
+                    
+            except Exception as e:
+                logger.error(f"Kafka consumer thread error: {e}")
+        
+        # Start consumer thread
+        consumer_thread = threading.Thread(target=_consume_loop, daemon=True)
+        consumer_thread.start()
+        logger.info(f"Kafka consumer thread started for topic '{self.topic}'")
 
     def stop(self):
         """Stop the subscriber (can be called from another thread)"""

@@ -16,7 +16,7 @@ import sys
 sys.path.insert(0, '/app/common')
 from common import KafkaPublisher
 
-from city_air_quality_with_users.microservices.ingest_service.src.config import settings
+from .config import settings
 
 # Configure logging
 logging.basicConfig(
