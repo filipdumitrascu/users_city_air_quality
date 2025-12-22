@@ -1,6 +1,6 @@
 """
-Database Service - FastAPI Application
-Provides HTTP endpoints for database operations
+Database Service - FastAPI Application with Redis Caching
+Provides HTTP endpoints for database operations with caching layer
 """
 from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,6 +12,7 @@ import sys
 from .config import get_settings
 from .models import User, UserProfile, UserActivity
 from .postgres_client import get_postgres_client
+from .cache import init_cache, get_cache, cache_result, invalidate_cache
 
 # Configure logging
 logging.basicConfig(
@@ -28,7 +29,7 @@ logger.info(f"Starting Database Service: {settings}")
 # Initialize FastAPI app
 app = FastAPI(
     title="CityAirQ Database Service",
-    description="Centralized database access service for user management",
+    description="Centralized database access service with Redis caching",
     version="1.0.0"
 )
 
@@ -115,6 +116,7 @@ async def create_user(user_data: UserCreate):
     """
     Create a new user
     Called by User-Profile-Service when Keycloak emits USER_REGISTERED event
+    Invalidates user cache after creation.
     """
     try:
         user = db_client.create_user(
@@ -141,6 +143,10 @@ async def create_user(user_data: UserCreate):
             "updated_at": user.updated_at.isoformat(),
             "last_login": user.last_login.isoformat() if user.last_login else None
         }
+        
+        # Invalidate cache
+        invalidate_cache("users:*", "statistics:*")
+        logger.info(f"Cache invalidated after user creation: {user.keycloak_id}")
 
         return {
             "status": "success",
@@ -277,20 +283,23 @@ async def deactivate_user(keycloak_id: str):
 
 
 @app.get("/users")
+@cache_result("users:all", ttl=300)  # Cache for 5 minutes
 async def get_all_users(active_only: bool = True):
-    """Get all users (optionally filter by active status)"""
+    """Get all users (optionally filter by active status) - CACHED"""
     users = db_client.get_all_users(active_only=active_only)
     
     return {
         "status": "success",
         "count": len(users),
-        "users": [user.to_dict() for user in users]
+        "users": [user.to_dict() for user in users],
+        "cached": False  # Will be True if served from cache
     }
 
 
 @app.get("/users/role/{role}")
+@cache_result("users:role", ttl=300)  # Cache for 5 minutes
 async def get_users_by_role(role: str, active_only: bool = True):
-    """Get users by role"""
+    """Get users by role - CACHED"""
     if role not in ["viewer", "editor", "admin"]:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -303,7 +312,8 @@ async def get_users_by_role(role: str, active_only: bool = True):
         "status": "success",
         "role": role,
         "count": len(users),
-        "users": [user.to_dict() for user in users]
+        "users": [user.to_dict() for user in users],
+        "cached": False
     }
 
 
@@ -405,13 +415,15 @@ async def get_user_activities(
 # ==================== STATISTICS ENDPOINTS ====================
 
 @app.get("/statistics")
+@cache_result("statistics", ttl=180)  # Cache for 3 minutes
 async def get_statistics():
-    """Get user statistics"""
+    """Get user statistics - CACHED"""
     stats = db_client.get_user_statistics()
     
     return {
         "status": "success",
-        "statistics": stats
+        "statistics": stats,
+        "cached": False
     }
 
 
@@ -432,6 +444,29 @@ async def root():
             "statistics": "/statistics"
         }
     }
+
+
+# ==================== STARTUP/SHUTDOWN EVENTS ====================
+
+@app.on_event("startup")
+async def startup_event():
+    """Initialize cache on startup"""
+    logger.info("Database Service starting up...")
+    try:
+        init_cache(
+            host=settings.REDIS_HOST,
+            port=settings.REDIS_PORT,
+            password=settings.REDIS_PASSWORD
+        )
+        logger.info("Redis cache initialized successfully")
+    except Exception as e:
+        logger.warning(f"Redis cache initialization failed (will continue without caching): {e}")
+
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    """Cleanup on shutdown"""
+    logger.info("Database Service shutting down...")
 
 
 if __name__ == "__main__":

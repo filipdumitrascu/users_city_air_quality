@@ -21,8 +21,13 @@ class Settings(BaseSettings):
     # Keycloak configuration
     KEYCLOAK_URL: str = "http://keycloak:8080"
     KEYCLOAK_REALM: str = "cityairq"
-    KEYCLOAK_CLIENT_ID: str = "cityairq-backend"
+    KEYCLOAK_CLIENT_ID: str = "cityairq-client"  # Public client for JWT validation
     KEYCLOAK_CLIENT_SECRET: str = "cityairq-backend-secret-2025"
+
+    # Redis configuration (for JWT caching)
+    REDIS_HOST: str = "redis"
+    REDIS_PORT: int = 6379
+    REDIS_PASSWORD: str = "redis_password_2025"
 
     # Database Service URL
     DATABASE_SERVICE_URL: str = "http://database-service:8002"

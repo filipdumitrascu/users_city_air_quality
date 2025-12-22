@@ -1,6 +1,6 @@
 """
 Client Message Handler (Gateway Service)
-FastAPI Application
+FastAPI Application with JWT Authentication
 """
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,6 +9,7 @@ import sys
 
 from config import get_settings
 from routes import events
+from middleware import JWTAuthMiddleware, init_redis
 
 # Configure logging
 logging.basicConfig(
@@ -25,7 +26,7 @@ logger.info(f"Starting Gateway Service: {settings}")
 # Initialize FastAPI app
 app = FastAPI(
     title="CityAirQ Gateway Service",
-    description="API Gateway and Kafka Producer for CityAirQ",
+    description="API Gateway and Kafka Producer for CityAirQ with JWT Authentication",
     version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc"
@@ -40,6 +41,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# JWT Authentication Middleware
+jwt_middleware = JWTAuthMiddleware(
+    keycloak_url=settings.KEYCLOAK_URL,
+    realm=settings.KEYCLOAK_REALM,
+    client_id=settings.KEYCLOAK_CLIENT_ID,
+    public_endpoints=["/", "/health", "/docs", "/redoc", "/openapi.json"]
+)
+app.middleware("http")(jwt_middleware)
+
 # Include routers
 app.include_router(events.router)
 
@@ -52,6 +62,7 @@ async def root():
         "version": "1.0.0",
         "status": "running",
         "description": "API Gateway and Kafka Producer for CityAirQ",
+        "authentication": "JWT via Keycloak",
         "kafka_topic": settings.KAFKA_USER_TOPIC,
         "endpoints": {
             "docs": "/docs",
@@ -68,7 +79,8 @@ async def health_check():
         "status": "healthy",
         "service": "client-message-handler",
         "kafka_bootstrap": settings.KAFKA_BOOTSTRAP_SERVERS,
-        "kafka_topic": settings.KAFKA_USER_TOPIC
+        "kafka_topic": settings.KAFKA_USER_TOPIC,
+        "keycloak_realm": settings.KEYCLOAK_REALM
     }
 
 # Startup event
@@ -78,6 +90,17 @@ async def startup_event():
     logger.info("Gateway Service started successfully")
     logger.info(f"Kafka bootstrap: {settings.KAFKA_BOOTSTRAP_SERVERS}")
     logger.info(f"Publishing to topic: {settings.KAFKA_USER_TOPIC}")
+    logger.info(f"JWT Auth enabled - Keycloak: {settings.KEYCLOAK_URL}")
+    
+    # Initialize Redis for JWT caching
+    try:
+        init_redis(
+            host=settings.REDIS_HOST,
+            port=settings.REDIS_PORT,
+            password=settings.REDIS_PASSWORD
+        )
+    except Exception as e:
+        logger.warning(f"Redis initialization failed (JWT caching disabled): {e}")
 
 # Shutdown event
 @app.on_event("shutdown")
