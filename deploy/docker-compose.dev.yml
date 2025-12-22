@@ -84,6 +84,11 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-cityairq_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cityairq_password_2025}
 
+      # Redis configuration (caching)
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_password_2025}
+
       # Service configuration
       DATABASE_SERVICE_PORT: 8002
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -96,6 +101,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
       interval: 30s
@@ -199,11 +206,16 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       KAFKA_USER_TOPIC: user_topic
 
-      # Keycloak configuration
+      # Keycloak configuration (JWT Auth)
       KEYCLOAK_URL: http://keycloak:8080
       KEYCLOAK_REALM: ${KEYCLOAK_REALM:-cityairq}
-      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_BACKEND_CLIENT_ID:-cityairq-backend}
+      KEYCLOAK_CLIENT_ID: cityairq-client
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_BACKEND_CLIENT_SECRET:-cityairq-backend-secret-2025}
+
+      # Redis configuration (JWT caching)
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_password_2025}
 
       # Database Service URL
       DATABASE_SERVICE_URL: http://database-service:8002
@@ -215,6 +227,8 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
+      redis:
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
       interval: 30s
@@ -252,6 +266,75 @@ services:
         condition: service_healthy
       database-service:
         condition: service_healthy
+    restart: unless-stopped
+
+  # ==================== INGEST SERVICE ====================
+  ingest-service:
+    build:
+      context: ../
+      dockerfile: microservices/ingest_service/Dockerfile
+    container_name: cityairq-ingest-service
+    environment:
+      # Service configuration
+      SERVICE_NAME: ingest-service
+      SERVICE_PORT: 8003
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      
+      # Kafka configuration
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_SENSOR_TOPIC: sensor_data_topic
+    ports:
+      - "8003:8003"
+    networks:
+      - backend-network
+    depends_on:
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped
+
+  # ==================== DATA PROVIDER SERVICE ====================
+  data-provider-service:
+    build:
+      context: ../
+      dockerfile: microservices/data_provider_service/Dockerfile
+    container_name: cityairq-data-provider-service
+    environment:
+      # Service configuration
+      SERVICE_NAME: data-provider-service
+      SERVICE_PORT: 8004
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      
+      # QuestDB configuration
+      QUESTDB_HOST: questdb
+      QUESTDB_PORT: 8812
+      
+      # Kafka configuration
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_SENSOR_TOPIC: sensor_data_topic
+      KAFKA_CONSUMER_GROUP: data-provider-group
+    ports:
+      - "8004:8004"
+    networks:
+      - backend-network
+    depends_on:
+      kafka:
+        condition: service_healthy
+      questdb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8004/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
     restart: unless-stopped
 
 # ==================== QUESTDB (Time-Series Database) ====================

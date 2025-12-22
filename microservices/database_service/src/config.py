@@ -17,6 +17,11 @@ class Settings:
     POSTGRES_USER: str = os.getenv("POSTGRES_USER", "cityairq_user")
     POSTGRES_PASSWORD: str = os.getenv("POSTGRES_PASSWORD", "cityairq_password_2025")
     
+    # Redis Configuration (for caching)
+    REDIS_HOST: str = os.getenv("REDIS_HOST", "redis")
+    REDIS_PORT: int = int(os.getenv("REDIS_PORT", "6379"))
+    REDIS_PASSWORD: str = os.getenv("REDIS_PASSWORD", "redis_password_2025")
+    
     # Service Configuration
     SERVICE_NAME: str = "database-service"
     SERVICE_PORT: int = int(os.getenv("DATABASE_SERVICE_PORT", "8002"))
@@ -32,6 +37,7 @@ class Settings:
         return (
             f"<Settings("
             f"postgres={self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}, "
+            f"redis={self.REDIS_HOST}:{self.REDIS_PORT}, "
             f"port={self.SERVICE_PORT}, "
             f"env={self.ENVIRONMENT}"
             f")>"
