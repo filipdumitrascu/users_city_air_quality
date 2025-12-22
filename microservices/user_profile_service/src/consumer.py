@@ -78,13 +78,17 @@ class UserProfileConsumer:
                 group_id=self.settings.KAFKA_CONSUMER_GROUP_ID,
                 process_message=self.process_message,
                 bootstrap_servers=self.settings.KAFKA_BOOTSTRAP_SERVERS,
-                auto_offset_reset='earliest'  # Process from beginning on first run
+                auto_offset_reset='earliest'
             )
 
             self.running = True
 
-            # Start consuming (runs indefinitely)
+            # Start consuming (returns immediately after starting thread)
             await self.subscriber.start_subscriber()
+            
+            logger.info("Consumer running. Waiting for messages...")
+            while self.running:
+                await asyncio.sleep(1)
 
         except KeyboardInterrupt:
             logger.info("Consumer stopped by user (Ctrl+C)")
