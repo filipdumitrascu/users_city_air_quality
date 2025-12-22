@@ -18,8 +18,8 @@ CREATE TABLE IF NOT EXISTS air_quality_readings (
 ) timestamp(timestamp) PARTITION BY DAY;
 
 -- WHO Air Quality Guidelines (for reference):
--- PM10:  <= 50 µg/m³ (24-hour mean)
--- PM2.5: <= 25 µg/m³ (24-hour mean)
--- NO2:   <= 200 µg/m³ (1-hour mean)
--- SO2:   <= 500 µg/m³ (10-minute mean)
--- O3:    <= 100 µg/m³ (8-hour mean)
+-- PM10:  <= 50 µg/m^3 (24-hour mean)
+-- PM2.5: <= 25 µg/m^3 (24-hour mean)
+-- NO2:   <= 200 µg/m^3 (1-hour mean)
+-- SO2:   <= 500 µg/m^3 (10-minute mean)
+-- O3:    <= 100 µg/m^3 (8-hour mean)
