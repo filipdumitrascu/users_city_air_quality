@@ -10,16 +10,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements
-COPY requirements.txt .
+COPY microservices/data_provider_service/requirements.txt .
 
 # Install Python dependencies
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy common library
-COPY ../../common /app/common
+COPY common/ /app/common/
 
 # Copy application code
-COPY src/ /app/src/
+COPY microservices/data_provider_service/src/ ./src/
 
 # Expose port
 EXPOSE 8004
