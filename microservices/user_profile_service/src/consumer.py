@@ -130,14 +130,11 @@ async def main():
     # Create and start consumer
     consumer = UserProfileConsumer()
 
-    logger.info("=" * 60)
     logger.info("User Profile Service - Kafka Consumer")
-    logger.info("=" * 60)
     logger.info(f"Topic: {consumer.settings.KAFKA_USER_TOPIC}")
     logger.info(f"Group ID: {consumer.settings.KAFKA_CONSUMER_GROUP_ID}")
     logger.info(f"Kafka: {consumer.settings.KAFKA_BOOTSTRAP_SERVERS}")
     logger.info(f"Database Service: {consumer.settings.DATABASE_SERVICE_URL}")
-    logger.info("=" * 60)
     
     await consumer.start()
 
