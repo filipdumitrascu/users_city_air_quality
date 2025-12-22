@@ -1,30 +1,51 @@
 #!/bin/bash
-# ==================================================
-# CityAirQ - Reset All Data
-# ==================================================
+# CityAirQ - Clean Containers and Optionally Images
 
 set -e
 
-echo " Resetting CityAirQ (removing all data)..."
-echo ""
-echo " WARNING: This will delete all database data and volumes!"
-read -p "Are you sure? (y/N): " -n 1 -r
+echo "  CityAirQ- Cleanup"
 echo ""
 
-if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-    echo "Reset cancelled."
-    exit 1
-fi
-
-# Navigate to project root
 cd "$(dirname "$0")/.."
 
-# Stop and remove all containers, networks, and volumes
-echo "Stopping containers and removing volumes..."
+# Stop and remove containers + volumes
+echo "Stopping and removing containers & volumes..."
 docker compose -f deploy/docker-compose.dev.yml down -v
 
-echo "Removing Kafka topics (if any exist)..."
-docker volume prune -f
+echo ""
+echo "Containers and volumes removed!"
+echo ""
+
+# Ask about images
+echo "Do you want to remove built images too?"
+echo "This will force rebuild on next start"
+read -p "Remove images? (y/n): " -n 1 -r
+echo
+
+if [[ $REPLY =~ ^[Yy]$ ]]; then
+    echo ""
+    echo "Removing built images..."
+    
+    docker rmi -f \
+        deploy-database-service:latest \
+        deploy-gateway:latest \
+        deploy-user-profile-service:latest \
+        deploy-ingest-service:latest \
+        deploy-data-provider-service:latest \
+        deploy-react-client:latest \
+        2>/dev/null || true
+    
+    echo ""
+    echo "Images removed!"
+    echo ""
+
+    # Optional: Clean dangling images
+    echo "Cleaning dangling images..."
+    docker image prune -f
+else
+    echo ""
+    echo "Images kept (faster next startup)"
+fi
 
 echo ""
 echo " All data removed!"
