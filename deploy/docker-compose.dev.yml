@@ -254,6 +254,29 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+# ==================== QUESTDB (Time-Series Database) ====================
+  questdb:
+    image: questdb/questdb:7.3.10
+    container_name: cityairq-questdb
+    ports:
+      - "9000:9000"   # Web console
+      - "8812:8812"   # PostgreSQL wire protocol
+      - "9009:9009"   # InfluxDB line protocol
+    environment:
+      QDB_TELEMETRY_ENABLED: "false"
+      QDB_HTTP_MIN_ENABLED: "true"
+    volumes:
+      - questdb-data:/var/lib/questdb
+    networks:
+      - backend-network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9000 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
 # ==================== REACT CLIENT ====================
   react-client:
     build:
@@ -280,6 +303,8 @@ volumes:
   postgres-data:
     driver: local
   redis-data:
+    driver: local
+  questdb-data:
     driver: local
 
 networks:
