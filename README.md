@@ -209,7 +209,7 @@ city_air_quality_with_users/
 ./scripts/test.sh
 ```
 
-**47 tests covering:**
+**46 tests covering:**
 1. Keycloak SSO (JWT authentication)
 2. PostgreSQL (user database)
 3. Database Service (REST API + caching)
