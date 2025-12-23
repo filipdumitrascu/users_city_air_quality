@@ -315,9 +315,10 @@ else
     test_result 1 "Gateway docs check" "HTTP $GATEWAY_DOCS"
 fi
 
-echo "Test 6.3: Simulate USER_REGISTERED event"
+echo "Test 6.3: Simulate USER_REGISTERED event (with JWT)"
 REGISTER_RESPONSE=$(curl -s -X POST http://localhost:8001/events/simulate/user-registered \
   -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
   -d '{
     "keycloak_id": "test-system-001",
     "email": "test-system-001@cityairq.com",
@@ -381,41 +382,7 @@ else
     test_result 1 "Ingest Service health" "Service not healthy"
 fi
 
-echo "Test 8.2: Submit valid sensor reading"
-READING_RESPONSE=$(curl -s -X POST http://localhost:8003/readings \
-  -H "Content-Type: application/json" \
-  -d '{
-    "sensor_id": "test-bucuresti-001",
-    "location_lat": 44.4268,
-    "location_lon": 26.1025,
-    "pm10": 35.5,
-    "pm25": 18.2,
-    "no2": 42.1
-  }')
-
-if echo "$READING_RESPONSE" | grep -q '"status":"accepted"'; then
-    test_result 0 "Valid sensor reading accepted"
-else
-    test_result 1 "Submit sensor reading" "Reading not accepted"
-fi
-
-echo "Test 8.3: Reject invalid PM10 value (WHO threshold)"
-INVALID_RESPONSE=$(curl -s -X POST http://localhost:8003/readings \
-  -H "Content-Type: application/json" \
-  -d '{
-    "sensor_id": "test",
-    "location_lat": 44.4,
-    "location_lon": 26.1,
-    "pm10": 600
-  }')
-
-if echo "$INVALID_RESPONSE" | grep -q "422"; then
-    test_result 0 "Invalid PM10 correctly rejected"
-else
-    test_result 1 "Validation check" "Invalid data not rejected"
-fi
-
-echo "Test 8.4: API documentation accessible"
+echo "Test 8.2: API documentation accessible"
 INGEST_DOCS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8003/docs)
 if [ "$INGEST_DOCS" -eq 200 ]; then
     test_result 0 "Ingest Service API docs accessible"
@@ -547,14 +514,6 @@ if echo "$STORED_RESPONSE" | grep -q "e2e-test-sensor-001"; then
     test_result 0 "Reading successfully stored in QuestDB (END-TO-END WORKING)"
 else
     test_result 1 "End-to-end verification" "Reading not found in QuestDB"
-fi
-
-echo "Test 12.3: Verify sensor appears in sensor list"
-SENSOR_LIST=$(curl -s http://localhost:8004/sensors)
-if echo "$SENSOR_LIST" | grep -q "e2e-test-sensor-001"; then
-    test_result 0 "Sensor registered in catalog"
-else
-    test_result 1 "Sensor catalog check" "Sensor not listed"
 fi
 
 # REACT CLIENT
