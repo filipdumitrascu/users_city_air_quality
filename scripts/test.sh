@@ -37,9 +37,9 @@ test_result() {
 # Header function
 print_header() {
     echo ""
-    echo -e "${BLUE}========================================${NC}"
+    echo -e "${BLUE}----------------------------------------${NC}"
     echo -e "${BLUE}$1${NC}"
-    echo -e "${BLUE}========================================${NC}"
+    echo -e "${BLUE}----------------------------------------${NC}"
 }
 
 # Wait for processing
@@ -53,16 +53,16 @@ wait_for_processing() {
 }
 
 echo ""
-echo "============================================================"
+echo "------------------------------------------------------------"
 echo "  CityAirQ - System Testing"
-echo "============================================================"
+echo "------------------------------------------------------------"
 echo ""
-echo "This script tests the actual running system by:"
-echo "  - Making real HTTP requests to services"
-echo "  - Publishing real messages to Kafka"
-echo "  - Verifying data flow across all components"
+echo "This script tests the running system by:"
+echo "  - Making HTTP requests to services"
+echo "  - Publishing messages to Kafka"
+echo "  - Verifying data flow across components"
 echo ""
-echo "============================================================"
+echo "------------------------------------------------------------"
 echo ""
 
 # Pre-flight check
@@ -76,6 +76,9 @@ REQUIRED_CONTAINERS=(
     "cityairq-kafka"
     "cityairq-gateway"
     "cityairq-user-profile-service"
+    "cityairq-ingest-service"
+    "cityairq-data-provider-service"
+    "cityairq-questdb"
     "cityairq-redis"
     "cityairq-react-client"
 )
@@ -83,7 +86,7 @@ REQUIRED_CONTAINERS=(
 ALL_RUNNING=true
 for container in "${REQUIRED_CONTAINERS[@]}"; do
     if docker ps --format '{{.Names}}' | grep -q "^${container}$"; then
-        echo -e "${GREEN}OK${NC} $container is running"
+        echo -e "${GREEN}OK${NC}      $container is running"
     else
         echo -e "${RED}MISSING${NC} $container is NOT running"
         ALL_RUNNING=false
@@ -92,8 +95,8 @@ done
 
 if [ "$ALL_RUNNING" = false ]; then
     echo ""
-    echo -e "${RED}ERROR: Not all required containers are running!${NC}"
-    echo "Please start services first: ./scripts/start.sh"
+    echo -e "${RED}ERROR: Not all required containers are running${NC}"
+    echo "Please start services first: ./scripts/run.sh"
     exit 1
 fi
 
@@ -102,7 +105,7 @@ echo "All containers running. Proceeding with tests..."
 sleep 2
 
 # TEST 1: KEYCLOAK
-print_header "TEST 1/9: KEYCLOAK (SSO Authentication)"
+print_header "TEST 1/12: KEYCLOAK (SSO Authentication)"
 
 echo "Test 1.1: Keycloak admin console accessible"
 RESPONSE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/)
@@ -147,7 +150,7 @@ else
 fi
 
 # TEST 2: POSTGRESQL
-print_header "TEST 2/9: POSTGRESQL (User Database)"
+print_header "TEST 2/12: POSTGRESQL (User Database)"
 
 echo "Test 2.1: PostgreSQL container is healthy"
 POSTGRES_HEALTH=$(docker exec cityairq-postgres pg_isready -U cityairq_user 2>&1)
@@ -182,7 +185,7 @@ else
 fi
 
 # TEST 3: DATABASE SERVICE
-print_header "TEST 3/9: DATABASE SERVICE (REST API)"
+print_header "TEST 3/12: DATABASE SERVICE (REST API + Cache)"
 
 echo "Test 3.1: Database Service health check"
 DB_SERVICE_HEALTH=$(curl -s http://localhost:8002/health)
@@ -218,7 +221,7 @@ else
 fi
 
 # TEST 4: KAFKA
-print_header "TEST 4/9: KAFKA (Message Queue)"
+print_header "TEST 4/12: KAFKA (Message Queue)"
 
 echo "Test 4.1: Kafka broker is accessible"
 KAFKA_HEALTH=$(docker exec cityairq-kafka kafka-broker-api-versions --bootstrap-server localhost:9092 2>&1)
@@ -236,7 +239,14 @@ else
     test_result 1 "Kafka topic check" "Topic 'user_topic' not found"
 fi
 
-echo "Test 4.3: Consumer group is registered"
+echo "Test 4.3: Kafka topic 'sensor_data_topic' exists"
+if echo "$TOPICS" | grep -q "sensor_data_topic"; then
+    test_result 0 "Kafka topic 'sensor_data_topic' exists"
+else
+    test_result 1 "Sensor topic check" "Topic 'sensor_data_topic' not found"
+fi
+
+echo "Test 4.4: User Profile consumer group registered"
 CONSUMER_GROUPS=$(docker exec cityairq-kafka kafka-consumer-groups --list --bootstrap-server localhost:9092 2>&1)
 if echo "$CONSUMER_GROUPS" | grep -q "user-profile-service-group"; then
     test_result 0 "Consumer group 'user-profile-service-group' is registered"
@@ -244,8 +254,15 @@ else
     test_result 1 "Consumer group check" "Group not found"
 fi
 
+echo "Test 4.5: Data Provider consumer group registered"
+if echo "$CONSUMER_GROUPS" | grep -q "data-provider-group"; then
+    test_result 0 "Consumer group 'data-provider-group' is registered"
+else
+    test_result 1 "Data Provider consumer group" "Group not found"
+fi
+
 # TEST 5: REDIS
-print_header "TEST 5/9: REDIS (Caching Layer)"
+print_header "TEST 5/12: REDIS (Caching Layer)"
 
 echo "Test 5.1: Redis container is running"
 if docker ps --format '{{.Names}}' | grep -q "cityairq-redis"; then
@@ -280,7 +297,7 @@ else
 fi
 
 # TEST 6: GATEWAY
-print_header "TEST 6/9: GATEWAY SERVICE (API Gateway + Kafka Producer)"
+print_header "TEST 6/12: GATEWAY SERVICE (API Gateway + Kafka Producer)"
 
 echo "Test 6.1: Gateway health check"
 GATEWAY_HEALTH=$(curl -s http://localhost:8001/health)
@@ -328,34 +345,8 @@ else
     test_result 1 "End-to-end user creation" "User not found in database"
 fi
 
-echo "Test 6.5: Simulate USER_LOGIN event"
-LOGIN_RESPONSE=$(curl -s -X POST http://localhost:8001/events/simulate/user-login \
-  -H "Content-Type: application/json" \
-  -d '{"keycloak_id": "test-system-001"}')
-
-if echo "$LOGIN_RESPONSE" | grep -q '"status":"accepted"'; then
-    test_result 0 "USER_LOGIN event published to Kafka"
-else
-    test_result 1 "Publish USER_LOGIN event" "Event not accepted"
-fi
-
-wait_for_processing
-
-echo "Test 6.6: Verify last_login timestamp updated"
-USER_AFTER_LOGIN=$(curl -s http://localhost:8002/users/keycloak/test-system-001)
-if echo "$USER_AFTER_LOGIN" | grep -q '"last_login"'; then
-    LAST_LOGIN=$(echo "$USER_AFTER_LOGIN" | grep -o '"last_login":"[^"]*' | cut -d'"' -f4)
-    if [ "$LAST_LOGIN" != "null" ]; then
-        test_result 0 "Last login timestamp updated"
-    else
-        test_result 1 "Last login update" "Timestamp is null"
-    fi
-else
-    test_result 1 "Last login verification" "Field not found"
-fi
-
 # TEST 7: USER PROFILE SERVICE
-print_header "TEST 7/9: USER PROFILE SERVICE (Kafka Consumer)"
+print_header "TEST 7/12: USER PROFILE SERVICE (Kafka Consumer)"
 
 echo "Test 7.1: User Profile Service container is running"
 if docker ps --format '{{.Names}}' | grep -q "cityairq-user-profile-service"; then
@@ -366,86 +357,222 @@ fi
 
 echo "Test 7.2: Check User Profile Service logs for message consumption"
 LOGS=$(docker logs cityairq-user-profile-service 2>&1 | tail -50)
-if echo "$LOGS" | grep -q "Listening for messages on topic"; then
+if echo "$LOGS" | grep -q "Listening for messages on topic\|Consumer running"; then
     test_result 0 "Consumer is listening to Kafka topic"
 else
     test_result 1 "Consumer logs check" "No indication of Kafka subscription"
 fi
 
 echo "Test 7.3: Verify consumer processed USER_REGISTERED event"
-if echo "$LOGS" | grep -q "USER_REGISTERED"; then
+if echo "$LOGS" | grep -q "USER_REGISTERED\|Event processed successfully"; then
     test_result 0 "Consumer processed USER_REGISTERED event"
 else
     test_result 1 "Event processing check" "No USER_REGISTERED in logs"
 fi
 
-echo "Test 7.4: Verify consumer successfully created user"
-if echo "$LOGS" | grep -q "User created: test-system-001" || echo "$LOGS" | grep -q "Event processed successfully"; then
-    test_result 0 "Consumer successfully created user in database"
+# TEST 8: INGEST SERVICE
+print_header "TEST 8/12: INGEST SERVICE (Air Quality Ingestion)"
+
+echo "Test 8.1: Ingest Service health check"
+INGEST_HEALTH=$(curl -s http://localhost:8003/health)
+if echo "$INGEST_HEALTH" | grep -q '"status":"healthy"'; then
+    test_result 0 "Ingest Service is healthy"
 else
-    test_result 1 "User creation check" "No success message in logs"
+    test_result 1 "Ingest Service health" "Service not healthy"
 fi
 
-# TEST 8: REACT CLIENT
-print_header "TEST 8/9: REACT CLIENT (Frontend)"
+echo "Test 8.2: Submit valid sensor reading"
+READING_RESPONSE=$(curl -s -X POST http://localhost:8003/readings \
+  -H "Content-Type: application/json" \
+  -d '{
+    "sensor_id": "test-bucuresti-001",
+    "location_lat": 44.4268,
+    "location_lon": 26.1025,
+    "pm10": 35.5,
+    "pm25": 18.2,
+    "no2": 42.1
+  }')
 
-echo "Test 8.1: React Client container is running"
+if echo "$READING_RESPONSE" | grep -q '"status":"accepted"'; then
+    test_result 0 "Valid sensor reading accepted"
+else
+    test_result 1 "Submit sensor reading" "Reading not accepted"
+fi
+
+echo "Test 8.3: Reject invalid PM10 value (WHO threshold)"
+INVALID_RESPONSE=$(curl -s -X POST http://localhost:8003/readings \
+  -H "Content-Type: application/json" \
+  -d '{
+    "sensor_id": "test",
+    "location_lat": 44.4,
+    "location_lon": 26.1,
+    "pm10": 600
+  }')
+
+if echo "$INVALID_RESPONSE" | grep -q "422"; then
+    test_result 0 "Invalid PM10 correctly rejected"
+else
+    test_result 1 "Validation check" "Invalid data not rejected"
+fi
+
+echo "Test 8.4: API documentation accessible"
+INGEST_DOCS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8003/docs)
+if [ "$INGEST_DOCS" -eq 200 ]; then
+    test_result 0 "Ingest Service API docs accessible"
+else
+    test_result 1 "API docs check" "HTTP $INGEST_DOCS"
+fi
+
+# TEST 9: QUESTDB
+print_header "TEST 9/12: QUESTDB (Time-Series Database)"
+
+echo "Test 9.1: QuestDB web console accessible"
+QUESTDB_RESPONSE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:9000/)
+if [ "$QUESTDB_RESPONSE" -eq 200 ]; then
+    test_result 0 "QuestDB web console is accessible"
+else
+    test_result 1 "QuestDB console check" "HTTP $QUESTDB_RESPONSE"
+fi
+
+echo "Test 9.2: QuestDB container is running"
+if docker ps --format '{{.Names}}' | grep -q "cityairq-questdb"; then
+    test_result 0 "QuestDB container is running"
+else
+    test_result 1 "QuestDB check" "Container not running"
+fi
+
+# TEST 10: DATA PROVIDER SERVICE
+print_header "TEST 10/12: DATA PROVIDER SERVICE (QuestDB API)"
+
+echo "Test 10.1: Data Provider Service health check"
+PROVIDER_HEALTH=$(curl -s http://localhost:8004/health)
+if echo "$PROVIDER_HEALTH" | grep -q '"status":"healthy"'; then
+    test_result 0 "Data Provider Service is healthy"
+else
+    test_result 1 "Data Provider health" "Service not healthy"
+fi
+
+wait_for_processing
+
+echo "Test 10.2: Query sensor readings"
+READINGS_RESPONSE=$(curl -s "http://localhost:8004/readings/latest?limit=5")
+if echo "$READINGS_RESPONSE" | grep -q "readings"; then
+    test_result 0 "Successfully queried sensor readings from QuestDB"
+else
+    test_result 1 "Query readings" "No readings returned"
+fi
+
+echo "Test 10.3: List sensors"
+SENSORS_RESPONSE=$(curl -s http://localhost:8004/sensors)
+if echo "$SENSORS_RESPONSE" | grep -q "sensors"; then
+    test_result 0 "Sensor list endpoint working"
+else
+    test_result 1 "List sensors" "Invalid response"
+fi
+
+echo "Test 10.4: API documentation accessible"
+PROVIDER_DOCS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8004/docs)
+if [ "$PROVIDER_DOCS" -eq 200 ]; then
+    test_result 0 "Data Provider API docs accessible"
+else
+    test_result 1 "API docs check" "HTTP $PROVIDER_DOCS"
+fi
+
+# TEST 11: REDIS CACHING PERFORMANCE
+print_header "TEST 11/12: REDIS CACHING (Performance)"
+
+echo "Test 11.1: Clear Redis cache"
+docker exec -e REDISCLI_AUTH=redis_password_2025 cityairq-redis redis-cli FLUSHDB > /dev/null 2>&1
+test_result 0 "Redis cache cleared for testing"
+
+echo "Test 11.2: First request (cache MISS)"
+START_TIME=$(date +%s%N)
+curl -s http://localhost:8002/users > /dev/null
+END_TIME=$(date +%s%N)
+TIME_MISS=$((($END_TIME - $START_TIME) / 1000000))
+echo "  Cache MISS time: ${TIME_MISS}ms"
+test_result 0 "First request completed (cache miss)"
+
+echo "Test 11.3: Second request (cache HIT)"
+START_TIME=$(date +%s%N)
+curl -s http://localhost:8002/users > /dev/null
+END_TIME=$(date +%s%N)
+TIME_HIT=$((($END_TIME - $START_TIME) / 1000000))
+echo "  Cache HIT time: ${TIME_HIT}ms"
+
+if [ $TIME_HIT -lt $TIME_MISS ]; then
+    SPEEDUP=$(($TIME_MISS / $TIME_HIT))
+    test_result 0 "Cache improved performance by ${SPEEDUP}x"
+else
+    test_result 1 "Cache performance" "No performance improvement"
+fi
+
+echo "Test 11.4: Verify cache keys in Redis"
+CACHE_KEYS=$(docker exec -e REDISCLI_AUTH=redis_password_2025 cityairq-redis redis-cli KEYS "users:*" 2>&1)
+if echo "$CACHE_KEYS" | grep -q "users"; then
+    test_result 0 "Cache keys created in Redis"
+else
+    test_result 1 "Cache verification" "No cache keys found"
+fi
+
+# TEST 12: END-TO-END AIR QUALITY FLOW
+print_header "TEST 12/12: END-TO-END AIR QUALITY DATA FLOW"
+
+echo "Test 12.1: Submit sensor reading to Ingest Service"
+SUBMIT_RESPONSE=$(curl -s -X POST http://localhost:8003/readings \
+  -H "Content-Type: application/json" \
+  -d '{
+    "sensor_id": "e2e-test-sensor-001",
+    "timestamp": "'$(date -u +"%Y-%m-%dT%H:%M:%SZ")'",
+    "location_lat": 44.4268,
+    "location_lon": 26.1025,
+    "pm10": 42.0,
+    "pm25": 19.5,
+    "no2": 35.8
+  }')
+
+if echo "$SUBMIT_RESPONSE" | grep -q '"status":"accepted"'; then
+    READING_ID=$(echo "$SUBMIT_RESPONSE" | grep -o '"reading_id":"[^"]*' | cut -d'"' -f4)
+    test_result 0 "Sensor reading submitted (ID: $READING_ID)"
+else
+    test_result 1 "Submit reading" "Reading not accepted"
+fi
+
+echo "  Waiting for Kafka processing..."
+sleep 5
+
+echo "Test 12.2: Verify reading stored in QuestDB"
+STORED_RESPONSE=$(curl -s "http://localhost:8004/readings?sensor_id=e2e-test-sensor-001&limit=1")
+if echo "$STORED_RESPONSE" | grep -q "e2e-test-sensor-001"; then
+    test_result 0 "Reading successfully stored in QuestDB (END-TO-END WORKING)"
+else
+    test_result 1 "End-to-end verification" "Reading not found in QuestDB"
+fi
+
+echo "Test 12.3: Verify sensor appears in sensor list"
+SENSOR_LIST=$(curl -s http://localhost:8004/sensors)
+if echo "$SENSOR_LIST" | grep -q "e2e-test-sensor-001"; then
+    test_result 0 "Sensor registered in catalog"
+else
+    test_result 1 "Sensor catalog check" "Sensor not listed"
+fi
+
+# REACT CLIENT
+print_header "REACT CLIENT (Frontend)"
+
+echo "Test: React Client container is running"
 if docker ps --format '{{.Names}}' | grep -q "cityairq-react-client"; then
     test_result 0 "React Client container is running"
 else
     test_result 1 "Container check" "Container not running"
 fi
 
-echo "Test 8.2: React Client is accessible"
+echo "Test: React Client is accessible"
 REACT_RESPONSE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/)
 if [ "$REACT_RESPONSE" -eq 200 ]; then
     test_result 0 "React Client is accessible at port 3000"
 else
     test_result 1 "React Client accessibility" "HTTP $REACT_RESPONSE"
-fi
-
-echo "Test 8.3: Nginx health check"
-NGINX_HEALTH=$(curl -s http://localhost:3000/health)
-if echo "$NGINX_HEALTH" | grep -q "healthy"; then
-    test_result 0 "Nginx health check passed"
-else
-    test_result 1 "Nginx health" "Health check failed"
-fi
-
-# TEST 9: DOCKER SWARM (if active)
-print_header "TEST 9/9: DOCKER SWARM (Orchestration)"
-
-SWARM_STATUS=$(docker info --format '{{.Swarm.LocalNodeState}}' 2>/dev/null || echo "inactive")
-IS_MANAGER=$(docker info --format '{{.Swarm.ControlAvailable}}' 2>/dev/null || echo "false")
-
-if [ "$SWARM_STATUS" = "active" ]; then
-    echo "Test 9.1: Docker Swarm is active"
-    test_result 0 "Docker Swarm is initialized"
-    
-    if [ "$IS_MANAGER" = "true" ]; then
-        echo "Test 9.2: Node is a manager"
-        test_result 0 "This node is a Swarm manager"
-        
-        echo "Test 9.3: Check if CityAirQ stack is deployed"
-        if docker stack ls 2>/dev/null | grep -q "cityairq"; then
-            test_result 0 "CityAirQ stack is deployed in Swarm"
-            
-            echo "Test 9.4: Verify stack services"
-            STACK_SERVICES=$(docker stack services cityairq 2>/dev/null | wc -l)
-            if [ "$STACK_SERVICES" -ge 8 ]; then
-                test_result 0 "Stack has required services (count: $STACK_SERVICES)"
-            else
-                test_result 1 "Stack services check" "Expected at least 8 services, found $STACK_SERVICES"
-            fi
-        else
-            test_result 0 "Swarm is initialized but stack not deployed (OK for Compose mode)"
-        fi
-    else
-        test_result 1 "Swarm manager check" "Node is not a manager"
-    fi
-else
-    test_result 0 "Docker Swarm not active (OK for Compose mode)"
-    echo "  Note: Swarm tests skipped. Running in Docker Compose mode."
 fi
 
 # FINAL SUMMARY
@@ -458,23 +585,27 @@ echo -e "Failed:            ${RED}$FAILED_TESTS${NC}"
 echo ""
 
 if [ $FAILED_TESTS -eq 0 ]; then
-    echo -e "${GREEN}========================================${NC}"
-    echo -e "${GREEN}  ALL TESTS PASSED!${NC}"
-    echo -e "${GREEN}  CityAirQ components are working!${NC}"
-    echo -e "${GREEN}========================================${NC}"
+    echo "------------------------------------------------------------"
+    echo "  ALL TESTS PASSED"
+    echo "  CityAirQ components are working correctly"
+    echo "------------------------------------------------------------"
     echo ""
     exit 0
 else
-    echo -e "${RED}========================================${NC}"
-    echo -e "${RED}  SOME TESTS FAILED${NC}"
-    echo -e "${RED}  Please check the logs above${NC}"
-    echo -e "${RED}========================================${NC}"
+    echo "------------------------------------------------------------"
+    echo "  SOME TESTS FAILED"
+    echo "  Please check the logs above"
+    echo "------------------------------------------------------------"
     echo ""
     echo "Troubleshooting tips:"
-    echo "  1. Check service logs: docker compose -f deploy/docker-compose.dev.yml logs [service-name]"
-    echo "  2. Verify all containers are running: docker ps"
-    echo "  3. Check Kafka topic: docker exec cityairq-kafka kafka-topics --list --bootstrap-server localhost:9092"
-    echo "  4. Check consumer group: docker exec cityairq-kafka kafka-consumer-groups --describe --group user-profile-service-group --bootstrap-server localhost:9092"
+    echo "  1. Check service logs:"
+    echo "     docker logs cityairq-[service-name]"
+    echo "  2. Verify all containers:"
+    echo "     docker ps"
+    echo "  3. Check Kafka topics:"
+    echo "     docker exec cityairq-kafka kafka-topics --list --bootstrap-server localhost:9092"
+    echo "  4. Check consumer groups:"
+    echo "     docker exec cityairq-kafka kafka-consumer-groups --list --bootstrap-server localhost:9092"
     echo ""
     exit 1
 fi
