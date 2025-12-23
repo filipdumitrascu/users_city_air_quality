@@ -2,6 +2,8 @@
 
 Real-time air quality monitoring platform built with microservices architecture, featuring user authentication, message queuing, and distributed deployment.
 
+![alt text](<docs/SCD Design.png>)
+
 ## Quick Start
 
 ### Prerequisites
