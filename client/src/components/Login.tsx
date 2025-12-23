@@ -88,14 +88,13 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
 
         <div className="mt-6 p-4 bg-blue-50 dark:bg-blue-900 rounded-lg">
           <p className="text-sm text-blue-800 dark:text-blue-200 font-semibold mb-2">
-            Test Credentials (M2 Demo):
+            Test Credentials:
           </p>
           <ul className="text-sm text-blue-700 dark:text-blue-300 space-y-1">
             <li>Email: <code className="bg-blue-100 dark:bg-blue-800 px-2 py-1 rounded">admin@cityairq.com</code></li>
             <li>Password: <code className="bg-blue-100 dark:bg-blue-800 px-2 py-1 rounded">test123</code></li>
           </ul>
           <p className="text-xs text-blue-600 dark:text-blue-400 mt-2">
-            Note: M2 uses mock authentication. M3 will integrate Keycloak OAuth2.
           </p>
         </div>
       </div>
