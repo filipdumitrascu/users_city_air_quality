@@ -224,13 +224,14 @@ async def ingest_reading(reading: SensorReading):
         )
         
         logger.info(f"Reading ingested: sensor={reading.sensor_id}, reading_id={reading_id}")
-        
         logger.info(reading.timestamp)
+
+        curr_timestamp = reading.timestamp or datetime.now(timezone.utc).isoformat()
 
         return IngestionResponse(
             reading_id=reading_id,
             sensor_id=reading.sensor_id,
-            timestamp=reading.timestamp
+            timestamp=curr_timestamp
         )
         
     except Exception as e:

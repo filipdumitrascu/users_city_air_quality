@@ -78,19 +78,23 @@ class QuestDBClient:
             raise
     
     async def insert_reading(self, data: Dict[str, Any]):
-        """
-        Insert sensor reading into QuestDB
-        
-        Args:
-            data: Reading data dictionary
-        """
+        """Insert sensor reading into QuestDB"""
         try:
             cursor = self.conn.cursor()
             
             # Parse timestamp
             timestamp = data.get('timestamp')
-            if isinstance(timestamp, str):
+            if not timestamp:
+                from datetime import datetime, timezone
+                timestamp = datetime.now(timezone.utc)
+            elif isinstance(timestamp, str):
                 timestamp = datetime.fromisoformat(timestamp.replace('Z', '+00:00'))
+            
+            # Convert datetime to STRING for QuestDB
+            if hasattr(timestamp, 'isoformat'):
+                timestamp_str = timestamp.isoformat()
+            else:
+                timestamp_str = str(timestamp)
             
             query = """
                 INSERT INTO air_quality_readings (
@@ -102,7 +106,7 @@ class QuestDBClient:
             
             values = (
                 data.get('sensor_id'),
-                timestamp,
+                timestamp_str,
                 data.get('location_lat'),
                 data.get('location_lon'),
                 data.get('pm10'),

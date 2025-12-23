@@ -382,7 +382,41 @@ else
     test_result 1 "Ingest Service health" "Service not healthy"
 fi
 
-echo "Test 8.2: API documentation accessible"
+echo "Test 8.2: Submit valid sensor reading"
+READING_RESPONSE=$(curl -s -X POST http://localhost:8003/readings \
+  -H "Content-Type: application/json" \
+  -d '{
+    "sensor_id": "test-bucuresti-001",
+    "location_lat": 44.4268,
+    "location_lon": 26.1025,
+    "pm10": 35.5,
+    "pm25": 18.2,
+    "no2": 42.1
+  }')
+
+if echo "$READING_RESPONSE" | grep -q '"status":"accepted"'; then
+    test_result 0 "Valid sensor reading accepted"
+else
+    test_result 1 "Submit sensor reading" "Reading not accepted"
+fi
+
+echo "Test 8.3: Reject invalid PM10 value (WHO threshold)"
+HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:8003/readings \
+  -H "Content-Type: application/json" \
+  -d '{
+    "sensor_id": "test",
+    "location_lat": 44.4,
+    "location_lon": 26.1,
+    "pm10": 600
+  }')
+
+if [ "$HTTP_CODE" -eq 422 ]; then
+    test_result 0 "Invalid PM10 correctly rejected"
+else
+    test_result 1 "Validation check" "Expected 422, got $HTTP_CODE"
+fi
+
+echo "Test 8.4: API documentation accessible"
 INGEST_DOCS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8003/docs)
 if [ "$INGEST_DOCS" -eq 200 ]; then
     test_result 0 "Ingest Service API docs accessible"
