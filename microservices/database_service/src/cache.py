@@ -182,7 +182,7 @@ def cache_result(key_prefix: str, ttl: int = 300):
     """
     def decorator(func: Callable):
         @wraps(func)
-        def wrapper(*args, **kwargs):
+        async def wrapper(*args, **kwargs):
             cache = get_cache()
             
             # Generate cache key from function args
@@ -200,7 +200,7 @@ def cache_result(key_prefix: str, ttl: int = 300):
                     return cached_value
             
             # Cache miss - execute function
-            result = func(*args, **kwargs)
+            result = await func(*args, **kwargs)
             
             # Store in cache
             if cache and result is not None:

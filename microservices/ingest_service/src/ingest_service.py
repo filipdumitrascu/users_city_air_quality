@@ -4,6 +4,7 @@ Ingest Service - Air Quality Data Ingestion with Validation
 Receives sensor readings via REST API, validates data against WHO thresholds,
 and publishes to Kafka for asynchronous processing.
 """
+from datetime import datetime, timezone
 from fastapi import FastAPI, HTTPException, status
 from pydantic import BaseModel, Field, validator
 from typing import Optional
@@ -44,12 +45,12 @@ class SensorReading(BaseModel):
     location_lon: float = Field(..., ge=-180, le=180, description="Longitude (-180 to 180)")
     
     # Air quality parameters
-    pm10: float = Field(..., description="PM10 particulate matter (µg/m³)")
-    pm25: float = Field(..., description="PM2.5 particulate matter (µg/m³)")
-    no2: float = Field(..., description="Nitrogen dioxide (µg/m³)")
-    so2: Optional[float] = Field(default=None, description="Sulfur dioxide (µg/m³)")
-    o3: Optional[float] = Field(default=None, description="Ozone (µg/m³)")
-    co: Optional[float] = Field(default=None, description="Carbon monoxide (mg/m³)")
+    pm10: float = Field(..., description="PM10 particulate matter (µg/m^3)")
+    pm25: float = Field(..., description="PM2.5 particulate matter (µg/m^3)")
+    no2: float = Field(..., description="Nitrogen dioxide (µg/m^3)")
+    so2: Optional[float] = Field(default=None, description="Sulfur dioxide (µg/m^3)")
+    o3: Optional[float] = Field(default=None, description="Ozone (µg/m^3)")
+    co: Optional[float] = Field(default=None, description="Carbon monoxide (mg/m^3)")
     
     # Environmental parameters
     temperature: Optional[float] = Field(default=None, ge=-50, le=60, description="Temperature (°C)")
@@ -58,60 +59,60 @@ class SensorReading(BaseModel):
     
     @validator('pm10')
     def validate_pm10(cls, v):
-        """Validate PM10 within acceptable range (WHO: max 500 µg/m³)"""
+        """Validate PM10 within acceptable range (WHO: max 500 µg/m^3)"""
         if v < 0:
             raise ValueError('PM10 cannot be negative')
         if v > 500:
-            raise ValueError('PM10 exceeds maximum threshold (500 µg/m³)')
+            raise ValueError('PM10 exceeds maximum threshold (500 µg/m^3)')
         return v
     
     @validator('pm25')
     def validate_pm25(cls, v):
-        """Validate PM2.5 within acceptable range (WHO: max 250 µg/m³)"""
+        """Validate PM2.5 within acceptable range (WHO: max 250 µg/m^3)"""
         if v < 0:
             raise ValueError('PM2.5 cannot be negative')
         if v > 250:
-            raise ValueError('PM2.5 exceeds maximum threshold (250 µg/m³)')
+            raise ValueError('PM2.5 exceeds maximum threshold (250 µg/m^3)')
         return v
     
     @validator('no2')
     def validate_no2(cls, v):
-        """Validate NO2 within acceptable range (WHO: max 200 µg/m³)"""
+        """Validate NO2 within acceptable range (WHO: max 200 µg/m^3)"""
         if v < 0:
             raise ValueError('NO2 cannot be negative')
         if v > 400:
-            raise ValueError('NO2 exceeds maximum threshold (400 µg/m³)')
+            raise ValueError('NO2 exceeds maximum threshold (400 µg/m^3)')
         return v
     
     @validator('so2')
     def validate_so2(cls, v):
-        """Validate SO2 if provided (WHO: max 500 µg/m³)"""
+        """Validate SO2 if provided (WHO: max 500 µg/m^3)"""
         if v is not None:
             if v < 0:
                 raise ValueError('SO2 cannot be negative')
             if v > 500:
-                raise ValueError('SO2 exceeds maximum threshold (500 µg/m³)')
+                raise ValueError('SO2 exceeds maximum threshold (500 µg/m^3)')
         return v
     
     @validator('o3')
     def validate_o3(cls, v):
-        """Validate O3 if provided (WHO: max 240 µg/m³)"""
+        """Validate O3 if provided (WHO: max 240 µg/m^3)"""
         if v is not None:
             if v < 0:
                 raise ValueError('O3 cannot be negative')
             if v > 240:
-                raise ValueError('O3 exceeds maximum threshold (240 µg/m³)')
+                raise ValueError('O3 exceeds maximum threshold (240 µg/m^3)')
         return v
     
     @validator('timestamp')
     def validate_timestamp(cls, v):
         """Validate timestamp format and not in future"""
         if v is None:
-            return datetime.utcnow().isoformat()
+            return datetime.now(timezone.utc).isoformat()
         
         try:
             ts = datetime.fromisoformat(v.replace('Z', '+00:00'))
-            if ts > datetime.utcnow():
+            if ts > datetime.now(timezone.utc):
                 raise ValueError('Timestamp cannot be in the future')
             return v
         except ValueError as e:
@@ -219,12 +220,14 @@ async def ingest_reading(reading: SensorReading):
         
         # Publish to Kafka
         kafka_publisher.publish_message(
-            topic=settings.KAFKA_SENSOR_TOPIC,
-            message=message_data
+            topic_name=settings.KAFKA_SENSOR_TOPIC,
+            message_data=message_data
         )
         
         logger.info(f"Reading ingested: sensor={reading.sensor_id}, reading_id={reading_id}")
         
+        logger.info(reading.timestamp)
+
         return IngestionResponse(
             reading_id=reading_id,
             sensor_id=reading.sensor_id,
@@ -280,11 +283,11 @@ async def validate_reading(
         elif value > thresholds[param]["critical"]:
             validation_result["valid"] = False
             validation_result["errors"].append(
-                f"{param.upper()} exceeds critical threshold ({thresholds[param]['critical']} µg/m³)"
+                f"{param.upper()} exceeds critical threshold ({thresholds[param]['critical']} µg/m^3)"
             )
         elif value > thresholds[param]["warning"]:
             validation_result["warnings"].append(
-                f"{param.upper()} exceeds WHO guideline ({thresholds[param]['warning']} µg/m³)"
+                f"{param.upper()} exceeds WHO guideline ({thresholds[param]['warning']} µg/m^3)"
             )
     
     return validation_result

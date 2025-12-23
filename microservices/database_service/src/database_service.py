@@ -46,7 +46,7 @@ app.add_middleware(
 db_client = get_postgres_client()
 
 
-# ==================== PYDANTIC MODELS ====================
+#  PYDANTIC MODELS 
 
 class UserCreate(BaseModel):
     """Request model for creating a user"""
@@ -85,7 +85,7 @@ class UserActivityCreate(BaseModel):
     user_agent: Optional[str] = Field(None, description="User agent string")
 
 
-# ==================== HEALTH CHECK ====================
+#  HEALTH CHECK 
 
 @app.get("/health")
 async def health_check():
@@ -109,7 +109,7 @@ async def health_check():
         )
 
 
-# ==================== USER ENDPOINTS ====================
+#  USER ENDPOINTS 
 
 @app.post("/users/create", status_code=status.HTTP_201_CREATED)
 async def create_user(user_data: UserCreate):
@@ -306,7 +306,7 @@ async def get_users_by_role(role: str, active_only: bool = True):
             detail="Invalid role. Must be: viewer, editor, or admin"
         )
     
-    users = db_client.get_users_by_role(role, active_only=active_only)
+    users = await db_client.get_users_by_role(role, active_only=active_only)
     
     return {
         "status": "success",
@@ -317,7 +317,7 @@ async def get_users_by_role(role: str, active_only: bool = True):
     }
 
 
-# ==================== USER PROFILE ENDPOINTS ====================
+#  USER PROFILE ENDPOINTS 
 
 @app.get("/users/{user_id}/profile")
 async def get_user_profile(user_id: str):
@@ -364,7 +364,7 @@ async def update_user_profile(user_id: str, profile_data: UserProfileUpdate):
     }
 
 
-# ==================== USER ACTIVITY ENDPOINTS ====================
+#  USER ACTIVITY ENDPOINTS 
 
 @app.post("/activity/log", status_code=status.HTTP_201_CREATED)
 async def log_activity(activity_data: UserActivityCreate):
@@ -412,14 +412,14 @@ async def get_user_activities(
     }
 
 
-# ==================== STATISTICS ENDPOINTS ====================
+#  STATISTICS ENDPOINTS 
 
 @app.get("/statistics")
 @cache_result("statistics", ttl=180)  # Cache for 3 minutes
 async def get_statistics():
     """Get user statistics - CACHED"""
     stats = db_client.get_user_statistics()
-    
+
     return {
         "status": "success",
         "statistics": stats,
@@ -427,7 +427,7 @@ async def get_statistics():
     }
 
 
-# ==================== ROOT ENDPOINT ====================
+#  ROOT ENDPOINT 
 
 @app.get("/")
 async def root():
@@ -446,7 +446,7 @@ async def root():
     }
 
 
-# ==================== STARTUP/SHUTDOWN EVENTS ====================
+#  STARTUP/SHUTDOWN EVENTS 
 
 @app.on_event("startup")
 async def startup_event():

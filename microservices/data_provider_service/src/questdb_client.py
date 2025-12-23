@@ -154,8 +154,8 @@ class QuestDBClient:
                 query += " AND timestamp <= %s"
                 params.append(end_time)
             
-            query += " ORDER BY timestamp DESC LIMIT %s OFFSET %s"
-            params.extend([limit, offset])
+            query += " ORDER BY timestamp DESC LIMIT %s"
+            params.append(limit)
             
             cursor.execute(query, params)
             results = cursor.fetchall()
@@ -177,10 +177,9 @@ class QuestDBClient:
         """Get latest readings"""
         return await self.query_readings(
             sensor_id=sensor_id,
-            limit=limit,
-            offset=0
+            limit=limit
         )
-    
+
     async def get_statistics(
         self,
         sensor_id: str,
