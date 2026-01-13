@@ -33,6 +33,12 @@ if [[ $REPLY =~ ^[Yy]$ ]]; then
         deploy-ingest-service:latest \
         deploy-data-provider-service:latest \
         deploy-react-client:latest \
+        confluentinc/cp-kafka:7.5.0 \
+        confluentinc/cp-zookeeper:7.5.0 \
+        postgres:16-alpine \
+        quay.io/keycloak/keycloak:23.0 \
+        questdb/questdb:7.3.10 \
+        redis:7-alpine 
         2>/dev/null || true
     
     echo ""
