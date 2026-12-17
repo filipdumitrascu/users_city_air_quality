@@ -2,7 +2,10 @@
 
 Real-time air quality monitoring platform with microservices architecture, featuring SSO authentication, event-driven messaging, Redis caching, and time-series data storage.
 
-![Architecture Diagram](<docs/SCD Design.png>)
+> This is the earlier version from which my bachelor's thesis,
+> [city_air_quality](https://github.com/filipdumitrascu/city_air_quality), grew.
+
+![Architecture Diagram](docs/architecture.png)
 
 ## Quick Start
 
