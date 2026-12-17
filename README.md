@@ -1,9 +1,9 @@
-# CityAirQ - Distributed Air Quality Monitoring System
+# Air Quality Monitoring Platform with User Management
 
-Real-time air quality monitoring platform with microservices architecture, featuring SSO authentication, event-driven messaging, Redis caching, and time-series data storage.
-
-> This is the earlier version from which my bachelor's thesis,
-> [city_air_quality](https://github.com/filipdumitrascu/city_air_quality), grew.
+Microservice platform for collecting and serving air quality readings, with
+single sign-on (Keycloak), role-based access, event-driven messaging (Kafka),
+Redis caching and time-series storage (QuestDB). It runs locally with Docker
+Compose or on a Docker Swarm cluster.
 
 ![Architecture Diagram](docs/architecture.png)
 
@@ -65,7 +65,7 @@ Standard status codes for consistent client handling:
 - 401 Unauthorized - Missing/invalid authentication
 - 403 Forbidden - Insufficient permissions
 - 404 Not Found - Resource not found
-- 422 Unprocessable Entity - Semantic validation error (e.g., WHO threshold exceeded)
+- 422 Unprocessable Entity - Validation error (e.g., a reading outside the plausible range)
 - 500 Internal Server Error - Server error
 
 ### 3. Request/Response Format
@@ -86,19 +86,12 @@ All APIs use JSON with consistent structure:
 }
 ```
 
-### 4. API Versioning
-Currently v1 (implicit). Future versions will use URL path versioning: `/v2/users`
-
-### 5. Authentication & Authorization
+### 4. Authentication & Authorization
 - JWT tokens in Authorization header: `Bearer <token>`
 - Token obtained from Keycloak OAuth 2.0 endpoint
 - Role-based access control (admin, editor, viewer)
 
-### 6. Idempotency
-- GET, PUT, DELETE are idempotent
-- POST with idempotency key for sensor readings: `reading_id` in request
-
-### 7. Pagination & Filtering
+### 5. Pagination & Filtering
 Query parameters for data control:
 
 ```
@@ -106,17 +99,17 @@ GET /readings?sensor_id=sensor-001&limit=100&offset=0
 GET /users?role=admin&active=true
 ```
 
-### 8. Data Validation
+### 6. Data Validation
 - Pydantic models for request validation
-- WHO air quality thresholds enforced:
+- Plausibility limits on readings (values above them are rejected):
   - PM10: max 500 µg/m³
   - PM2.5: max 250 µg/m³
   - NO2: max 400 µg/m³
 
-### 9. OpenAPI Documentation
+### 7. OpenAPI Documentation
 All services provide interactive Swagger docs at `/docs` endpoint.
 
-### 10. CORS & Content Negotiation
+### 8. CORS & Content Negotiation
 - CORS enabled for localhost:3000
 - Content-Type: application/json (required for POST/PUT)
 - Accept: application/json (default)
@@ -130,8 +123,8 @@ All services provide interactive Swagger docs at `/docs` endpoint.
 
 **API Layer (4 REST Services)**
 - Gateway Service (8001) - API Gateway + JWT auth + Kafka producer
-- Database Service (8002) - User CRUD + Redis caching (40x speedup)
-- Ingest Service (8003) - Air quality validation + Kafka publisher
+- Database Service (8002) - User CRUD + Redis caching
+- Ingest Service (8003) - Reading validation + Kafka publisher
 - Data Provider Service (8004) - QuestDB queries + Kafka consumer
 
 **Background Workers**
@@ -140,7 +133,7 @@ All services provide interactive Swagger docs at `/docs` endpoint.
 **Infrastructure**
 - Keycloak - SSO authentication (OAuth 2.0 / OpenID Connect)
 - PostgreSQL 16 - User data with SQLAlchemy ORM
-- QuestDB 7.3 - Time-series database (100K rows/sec)
+- QuestDB 7.3 - Time-series database
 - Redis 7 - Caching layer with LRU eviction
 - Apache Kafka 3.5 - Event streaming
 - Zookeeper - Kafka coordination
@@ -156,7 +149,7 @@ React → Gateway (JWT) → Keycloak → Kafka (user_topic) → User Profile Ser
 
 **Air Quality Pipeline**
 ```
-Sensor → Ingest (WHO validation) → Kafka (sensor_data_topic) → Data Provider → QuestDB → React Client
+Sensor → Ingest (validation) → Kafka (sensor_data_topic) → Data Provider → QuestDB → React Client
 ```
 
 ### Communication Patterns
@@ -179,7 +172,7 @@ Sensor → Ingest (WHO validation) → Kafka (sensor_data_topic) → Data Provid
 ## Project Structure
 
 ```
-city_air_quality_with_users/
+users_city_air_quality/
 ├── client/                      # React frontend
 ├── microservices/
 │   ├── client_message_handler/  # Gateway (8001)
@@ -201,10 +194,10 @@ city_air_quality_with_users/
 ### Automated Tests
 
 ```bash
-./scripts/test.sh  # 46 tests across all components
+./scripts/test.sh  # 12 system-level test groups
 ```
 
-Tests cover: Keycloak SSO, PostgreSQL, Database Service, Kafka, Redis caching (40x speedup), Gateway, User Profile Service, Ingest Service (WHO validation), QuestDB, Data Provider, End-to-End flows.
+Tests cover: Keycloak SSO, PostgreSQL, Database Service, Kafka, Redis caching (measures the cache-hit speedup), Gateway, User Profile Service, Ingest Service (validation), QuestDB, Data Provider, End-to-End flows.
 
 ### Manual Testing
 
@@ -236,7 +229,7 @@ curl http://localhost:8004/sensors
 ```bash
 docker exec cityairq-redis redis-cli -a redis_password_2025 FLUSHDB
 time curl http://localhost:8002/users  # Cache MISS
-time curl http://localhost:8002/users  # Cache HIT (40x faster)
+time curl http://localhost:8002/users  # Cache HIT (faster)
 ```
 
 ## Configuration
@@ -277,7 +270,7 @@ KEYCLOAK_CLIENT_ID=cityairq-client
 
 ```bash
 # Python service
-cd microservices/gateway
+cd microservices/client_message_handler
 python -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
@@ -450,16 +443,15 @@ Configuration files:
 - Docker Compose: deploy/docker-compose.dev.yml
 - Swarm Stack: deploy/docker-stack.yml
 
-## Educational Context
+## What This Project Covers
 
-This project demonstrates:
 1. Microservices Architecture (12 services)
 2. Event-Driven Design (Kafka)
-3. Caching Strategies (Redis 40x speedup)
+3. Caching Strategies (Redis)
 4. Time-Series Data (QuestDB)
 5. SSO Integration (Keycloak)
 6. Container Orchestration (Docker Swarm)
 7. REST API Design (FastAPI + OpenAPI)
-8. Data Validation (Pydantic + WHO thresholds)
+8. Data Validation (Pydantic)
 9. ORM Usage (SQLAlchemy)
 10. Message Queues (Kafka reliable delivery)
